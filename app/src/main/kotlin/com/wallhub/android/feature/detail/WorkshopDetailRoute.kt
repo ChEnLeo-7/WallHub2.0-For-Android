@@ -40,6 +40,7 @@ fun WorkshopDetailRoute(
             .hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    OnlinePlaybackLifecycleEffect(viewModel::onInlineVideoStopped, viewModel::onInlineVideoStarted)
     androidx.compose.runtime.LaunchedEffect(state.isInlineVideoFullscreen) {
         onFullscreenPlaybackChanged(state.isInlineVideoFullscreen)
     }

@@ -2,16 +2,23 @@ package com.wallhub.android.feature.home
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -89,107 +96,136 @@ private fun HomeCardQuickSheetContent(
 ) {
     val context = LocalContext.current
     val primaryActionLabel = content.action.label()
-    Column(
-        modifier = modifier.padding(horizontal = 24.dp).padding(bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+    BoxWithConstraints(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)),
+
+
     ) {
-        AsyncImage(
-            model = homeWorkshopCoverRequest(context, item.previewUrl.orEmpty(), content.coverSizePx),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 360.dp)
-                    .aspectRatio(1f)
-                    .align(Alignment.CenterHorizontally)
-                    .clip(RoundedCornerShape(24.dp)),
-        )
-        Text(
-            text = item.localizedTitle(),
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 4,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-            text = stringResource(R.string.home_author_prefixed, item.author),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier =
-                Modifier
-                    .clip(MaterialTheme.shapes.small)
-                    .clickable {
-                        if (item.author.isNotBlank()) content.onSearchAuthor(item.author)
+        val coverSize = (maxHeight * 0.42f).coerceAtMost(360.dp)
+        LazyColumn(
+            modifier = Modifier.fillMaxWidth().heightIn(max = maxHeight * 0.94f),
+            contentPadding = PaddingValues(start = 24.dp, top = 8.dp, end = 24.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            item {
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    AsyncImage(
+                        model = homeWorkshopCoverRequest(context, item.previewUrl.orEmpty(), content.coverSizePx),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .widthIn(max = coverSize)
+                                .aspectRatio(1f)
+                                .clip(RoundedCornerShape(24.dp)),
+                    )
+                }
+            }
+            item {
+                Text(
+                    text = item.localizedTitle(),
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 4,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            item {
+                Text(
+                    text = stringResource(R.string.home_author_prefixed, item.author),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier =
+                        Modifier
+                            .clip(MaterialTheme.shapes.small)
+                            .clickable {
+                                if (item.author.isNotBlank()) content.onSearchAuthor(item.author)
+                            },
+                )
+            }
+            item {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    HomeQuickStat(
+                        icon = { Icon(Icons.Outlined.PeopleOutline, null, Modifier.size(18.dp)) },
+                        value = item.subscriptions?.let(::formatCompactCount) ?: "—",
+                    )
+                    HomeQuickStat(
+                        icon = { Icon(Icons.Outlined.StarBorder, null, Modifier.size(18.dp)) },
+                        value = item.favorites?.let(::formatCompactCount) ?: "—",
+                    )
+                    HomeQuickStat(
+                        icon = null,
+                        value = item.fileSizeBytes?.let(::formatByteSize) ?: "—",
+                    )
+                }
+            }
+            item { HorizontalDivider() }
+            item {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.ContentCopy,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = stringResource(R.string.home_project_id),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = item.id.toString(),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier =
+                            Modifier
+                                .clip(MaterialTheme.shapes.small)
+                                .clickable {
+                                    content.onCopyText(item.id.toString(), R.string.home_project_id_copied)
+                                },
+                    )
+                }
+            }
+            item {
+                OutlinedButton(
+                    onClick = {
+                        content.onOpenSteam(item.id)
+                        onDismiss()
                     },
-        )
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(20.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            HomeQuickStat(
-                icon = { Icon(Icons.Outlined.PeopleOutline, null, Modifier.size(18.dp)) },
-                value = item.subscriptions?.let(::formatCompactCount) ?: "—",
-            )
-            HomeQuickStat(
-                icon = { Icon(Icons.Outlined.StarBorder, null, Modifier.size(18.dp)) },
-                value = item.favorites?.let(::formatCompactCount) ?: "—",
-            )
-            HomeQuickStat(
-                icon = null,
-                value = item.fileSizeBytes?.let(::formatByteSize) ?: "—",
-            )
-        }
-        HorizontalDivider()
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.ContentCopy,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-                text = stringResource(R.string.home_project_id),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-                text = item.id.toString(),
-                style = MaterialTheme.typography.bodySmall,
-                modifier =
-                    Modifier
-                        .clip(MaterialTheme.shapes.small)
-                        .clickable {
-                            content.onCopyText(item.id.toString(), R.string.home_project_id_copied)
-                        },
-            )
-        }
-        OutlinedButton(
-            onClick = {
-                content.onOpenSteam(item.id)
-                onDismiss()
-            },
-            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 16.dp),
-        ) {
-            Icon(Icons.Outlined.OpenInNew, null, Modifier.size(18.dp))
-            Spacer(Modifier.size(8.dp))
-            Text(stringResource(R.string.home_open_workshop))
-        }
-        Button(
-            onClick = {
-                content.onPrimaryAction(item)
-                onDismiss()
-            },
-            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 16.dp),
-        ) {
-            Icon(content.action.icon(), contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.size(8.dp))
-            Text(primaryActionLabel)
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                    contentPadding = PaddingValues(horizontal = 24.dp, vertical = 16.dp),
+                ) {
+                    Icon(Icons.Outlined.OpenInNew, null, Modifier.size(18.dp))
+                    Spacer(Modifier.size(8.dp))
+                    Text(stringResource(R.string.home_open_workshop))
+                }
+            }
+            item {
+                Button(
+                    onClick = {
+                        content.onPrimaryAction(item)
+                        onDismiss()
+                    },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                    contentPadding = PaddingValues(horizontal = 24.dp, vertical = 16.dp),
+                ) {
+                    Icon(content.action.icon(), contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.size(8.dp))
+                    Text(primaryActionLabel)
+                }
+            }
         }
     }
 }

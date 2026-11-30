@@ -31,6 +31,8 @@ internal interface SteamContentSdkSessionMessages {
 
     val signedIn: String
 
+    val signedInNotSaved: String
+
     val signedOut: String
 
     /**
@@ -51,6 +53,14 @@ internal interface SteamContentSdkSessionMessages {
     val unavailable: String
 
     val authRejected: String
+
+    val credentialsInvalid: String
+
+    val guardCodeInvalid: String
+
+    val sdkCapabilityUnsupported: String
+
+    val internalFailure: String
 
     val rateLimited: String get() = authRejected
 
@@ -97,6 +107,9 @@ internal class AndroidSteamContentSdkSessionMessages(
     override val signedIn: String
         get() = context.getString(R.string.backend_steam_sdk_session_only)
 
+    override val signedInNotSaved: String
+        get() = context.getString(R.string.backend_steam_signed_in_not_saved)
+
     override val signedOut: String
         get() = context.getString(R.string.backend_steam_signed_out)
 
@@ -120,6 +133,18 @@ internal class AndroidSteamContentSdkSessionMessages(
 
     override val authRejected: String
         get() = context.getString(R.string.backend_steam_auth_rejected)
+
+    override val credentialsInvalid: String
+        get() = context.getString(R.string.backend_steam_credentials_invalid)
+
+    override val guardCodeInvalid: String
+        get() = context.getString(R.string.backend_steam_guard_code_invalid)
+
+    override val sdkCapabilityUnsupported: String
+        get() = context.getString(R.string.backend_steam_capability_unsupported)
+
+    override val internalFailure: String
+        get() = context.getString(R.string.backend_steam_internal_failure)
 
     override val rateLimited: String
         get() = context.getString(R.string.backend_steam_rate_limited)

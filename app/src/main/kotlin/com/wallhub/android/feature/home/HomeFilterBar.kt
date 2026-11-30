@@ -92,6 +92,7 @@ internal fun HomeFilterDrawer(
     additionalFilters: (@Composable () -> Unit)? = null,
     onResetAdditionalFilters: () -> Unit = {},
     modifier: Modifier = Modifier,
+    dismissOnApply: Boolean = true,
 ) {
     var draft by remember { mutableStateOf(state.filterSelection()) }
     var exactPhrase by remember { mutableStateOf(state.exactPhrase) }
@@ -103,7 +104,7 @@ internal fun HomeFilterDrawer(
         }
     }
 
-    val activeCount = draft.activeSectionCount() + if (exactPhrase) 1 else 0
+    val activeCount = draft.activeSectionCount() + exactPhrase.compareTo(false)
     Column(modifier = modifier.fillMaxHeight()) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(start = WallHubSpacing.md, top = WallHubSpacing.sm, end = WallHubSpacing.xs),
@@ -141,9 +142,7 @@ internal fun HomeFilterDrawer(
                         initiallyExpanded = true,
                     ) {
                         TwoColumnFilterOptions(
-                            options = WorkshopSort.entries.filterNot {
-                                it == WorkshopSort.FRIENDS_FAVORITES || it == WorkshopSort.FRIENDS_CREATED
-                            },
+                            options = SORT_OPTIONS,
                             selected = { it == draft.sort },
                             label = { it.label() },
                             onClick = { sort ->
@@ -263,14 +262,7 @@ internal fun HomeFilterDrawer(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(bottom = WallHubSpacing.xs),
                     )
-                    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                        val itemWidth = (maxWidth - FILTER_OPTION_GAP) / 2
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(FILTER_OPTION_GAP),
-                            verticalArrangement = Arrangement.spacedBy(FILTER_OPTION_GAP),
-                            maxItemsInEachRow = 2,
-                        ) {
+                    FilterOptionGrid {
                             WorkshopFilterCatalog.officialTags.forEach { tag ->
                                 OfficialTagChip(
                                     tag = tag,
@@ -289,10 +281,8 @@ internal fun HomeFilterDrawer(
                                                 else -> draft.copy(officialTags = draft.officialTags + tag)
                                             }
                                     },
-                                    modifier = Modifier.width(itemWidth),
                                 )
                             }
-                        }
                     }
                 }
             }
@@ -346,10 +336,7 @@ internal fun HomeFilterDrawer(
                 }
                 Spacer(Modifier.weight(1f))
                 Button(
-                    onClick = {
-                        onAction(HomeAction.ApplyFilters(draft, exactPhrase))
-                        onDismiss()
-                    },
+                    onClick = applyHomeFilters(draft, exactPhrase, onAction, onDismiss, dismissOnApply),
                     modifier = Modifier.heightIn(min = FILTER_ACTION_MIN_HEIGHT),
                 ) {
                     Text(stringResource(R.string.home_filter_apply))
@@ -439,14 +426,7 @@ internal fun <T> TwoColumnFilterOptions(
     onClick: (T) -> Unit,
     enabled: (T) -> Boolean = { true },
 ) {
-    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-        val itemWidth = (maxWidth - FILTER_OPTION_GAP) / 2
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(FILTER_OPTION_GAP),
-            verticalArrangement = Arrangement.spacedBy(FILTER_OPTION_GAP),
-            maxItemsInEachRow = 2,
-        ) {
+    FilterOptionGrid {
             options.forEach { option ->
                 val isSelected = selected(option)
                 FilterChip(
@@ -466,10 +446,9 @@ internal fun <T> TwoColumnFilterOptions(
                         } else {
                             null
                         },
-                    modifier = Modifier.width(itemWidth).heightIn(min = WallHubSizeTokens.minimumTouchTarget),
+                    modifier = Modifier.heightIn(min = WallHubSizeTokens.minimumTouchTarget),
                 )
             }
-        }
     }
 }
 
@@ -526,9 +505,9 @@ private fun selectionSummary(
         stringResource(R.string.home_filter_count, selectedCount)
     }
 
+private val SORT_OPTIONS = WorkshopSort.entries - setOf(WorkshopSort.FRIENDS_FAVORITES, WorkshopSort.FRIENDS_CREATED)
 private val typesForFilter = linkedSetOf(WorkshopType.SCENE, WorkshopType.VIDEO, WorkshopType.WEB)
 private val FILTER_DRAWER_HORIZONTAL_PADDING = WallHubSpacing.md
-private val FILTER_OPTION_GAP = WallHubSpacing.xs
 private val FILTER_ACTION_MIN_HEIGHT = 40.dp
 private const val FILTER_EXPAND_DURATION_MS = 280
 private const val FILTER_COLLAPSE_DURATION_MS = 220
@@ -536,3 +515,14 @@ private const val FILTER_CONTENT_FADE_IN_MS = 220
 private const val FILTER_CONTENT_FADE_OUT_MS = 160
 private val FILTER_EXPAND_EASING = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 private val FILTER_COLLAPSE_EASING = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+
+private fun applyHomeFilters(
+    draft: HomeFilterSelection,
+    exactPhrase: Boolean,
+    onAction: (HomeAction) -> Unit,
+    onDismiss: () -> Unit,
+    dismissOnApply: Boolean,
+): () -> Unit = {
+    onAction(HomeAction.ApplyFilters(draft, exactPhrase))
+    if (dismissOnApply) onDismiss()
+}

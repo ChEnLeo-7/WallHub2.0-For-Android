@@ -74,6 +74,8 @@ class WorkshopDetailViewModel
         private var detailLoadJob: Job? = null
         private var interactionLoadJob: Job? = null
         private var inlineVideoLoadJob: Job? = null
+        private var inlineVideoBackgrounded = false
+        private var inlineVideoResume: VideoPlaybackCheckpoint? = null
         private var commentsLoadJob: Job? = null
         private var interactionRequestVersion = 0L
         private var interactionAccountId: Long? = null
@@ -305,7 +307,28 @@ class WorkshopDetailViewModel
             startInlineVideoPlayback(resumePositionMs)
         }
 
-        private fun startInlineVideoPlayback(resumePositionMs: Long) {
+        fun onInlineVideoStopped() {
+            if (inlineVideoBackgrounded) return
+            inlineVideoBackgrounded = true
+            val current = mutableState.value
+            if (current.inlineVideoStream == null && !current.isLoadingInlineVideo) return
+            val checkpoint = current.inlineVideoPlayer?.let {
+                VideoPlaybackCheckpoint(it.currentPosition.coerceAtLeast(0L), it.playWhenReady)
+            } ?: VideoPlaybackCheckpoint(0L, true)
+            stopInlineVideoPlayback()
+            inlineVideoResume = checkpoint
+        }
+
+        fun onInlineVideoStarted() {
+            if (!inlineVideoBackgrounded) return
+            inlineVideoBackgrounded = false
+            val checkpoint = inlineVideoResume ?: return
+            inlineVideoResume = null
+            startInlineVideoPlayback(checkpoint.positionMs, checkpoint.playWhenReady)
+        }
+
+        private fun startInlineVideoPlayback(resumePositionMs: Long, playWhenReady: Boolean = true) {
+            if (inlineVideoBackgrounded) return
             val current = mutableState.value
             if (
                 current.detail?.summary?.type != WorkshopType.VIDEO ||
@@ -331,7 +354,7 @@ class WorkshopDetailViewModel
                                 context = applicationContext,
                                 stream = openedStream,
                                 startPositionMs = resumePositionMs,
-                            )
+                            ).also { it.playWhenReady = playWhenReady }
                         mutableState.value =
                             mutableState.value.copy(
                                 inlineVideoStream = openedStream,
@@ -362,6 +385,7 @@ class WorkshopDetailViewModel
         }
 
         fun stopInlineVideoPlayback() {
+            inlineVideoResume = null
             inlineVideoLoadJob?.cancel()
             inlineVideoLoadJob = null
             val current = mutableState.value

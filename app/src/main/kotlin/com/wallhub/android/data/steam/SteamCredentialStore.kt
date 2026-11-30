@@ -92,8 +92,11 @@ internal class EncryptedSteamCredentialStore(
      */
     @Synchronized
     fun saveIfChanged(credential: PersistedSteamCredential): Boolean {
-        val stored = (read() as? SteamCredentialReadResult.Value)?.credential?.refreshToken
-        val unchanged = stored != null && stored == credential.refreshToken
+        val stored = (read() as? SteamCredentialReadResult.Value)?.credential
+        val unchanged =
+            stored != null &&
+                stored.accountName.equals(credential.accountName, ignoreCase = true) &&
+                stored.refreshToken == credential.refreshToken
         if (!unchanged) save(credential)
         return true
     }

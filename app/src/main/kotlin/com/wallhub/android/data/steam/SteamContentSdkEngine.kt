@@ -104,9 +104,19 @@ class SteamContentSdkEngine
         private var engineRoute: Route? = null
 
         /** Reports whether the preview AAR's native library can be used at all on this device. */
-        val available: Boolean =
+        private val nativeAbiMajor: Int? =
             runCatching { SteamContentEngine.nativeAbiMajor() }
-                .getOrNull() == SteamContentEngine.REQUIRED_ABI_MAJOR
+                .onFailure { Log.e("WallHubSdkRoute", "native_abi_probe_exception", it) }
+                .getOrNull()
+
+        val available: Boolean = nativeAbiMajor == SteamContentEngine.REQUIRED_ABI_MAJOR
+
+        init {
+            Log.i(
+                "WallHubSdkRoute",
+                "native_abi_probe actual=$nativeAbiMajor required=${SteamContentEngine.REQUIRED_ABI_MAJOR} available=$available",
+            )
+        }
 
         /**
          * Creates the engine and opens a session, or returns null when the SDK is unavailable.
@@ -126,7 +136,19 @@ class SteamContentSdkEngine
             val existing = engine
             if (existing != null && canReuseEngine(engineRoute, route)) {
                 sessions.closeCurrent()
-                val opened = runCatching { existing.openSession() }.getOrNull() ?: return null
+                val opened =
+                    try {
+                        existing.openSession()
+                    } catch (error: IllegalStateException) {
+                        Log.e("WallHubSdkRoute", "session_open_exception existing_engine", error)
+                        return null
+                    } catch (error: LinkageError) {
+                        Log.e("WallHubSdkRoute", "session_open_linkage_error existing_engine", error)
+                        return null
+                    } ?: run {
+                        Log.w("WallHubSdkRoute", "session_provider_unavailable existing_engine")
+                        return null
+                    }
                 val published = sessions.replace(opened).value
                 publishedSessionGeneration += 1L
                 return published
@@ -161,10 +183,22 @@ class SteamContentSdkEngine
             created.start()
             engine = created
             engineRoute = route
-            val opened = created.openSession() ?: run {
-                close()
-                return null
-            }
+            val opened =
+                try {
+                    created.openSession()
+                } catch (error: IllegalStateException) {
+                    Log.e("WallHubSdkRoute", "session_open_exception new_engine", error)
+                    close()
+                    return null
+                } catch (error: LinkageError) {
+                    Log.e("WallHubSdkRoute", "session_open_linkage_error new_engine", error)
+                    close()
+                    return null
+                } ?: run {
+                    Log.w("WallHubSdkRoute", "session_provider_unavailable new_engine")
+                    close()
+                    return null
+                }
             val published = sessions.replace(opened).value
             publishedSessionGeneration += 1L
             return published

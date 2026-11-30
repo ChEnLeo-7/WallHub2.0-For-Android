@@ -5,6 +5,7 @@ import com.wallhub.android.core.model.DiagnosticEvent
 import com.wallhub.android.core.model.DiagnosticLevel
 import com.wallhub.android.core.model.DiagnosticRepository
 import com.wallhub.android.core.model.SteamSessionPhase
+import com.wallhub.android.core.model.SteamSessionFailureKind
 import com.wallhub.android.core.model.SteamSessionRepository
 import com.wallhub.android.core.model.SteamSessionState
 import com.wallhub.android.core.model.SteamVerificationMethod
@@ -17,6 +18,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -36,6 +38,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * closed connection within seconds rather than when the next business read happens to fail.
  */
 internal const val STEAM_SESSION_MAINTENANCE_INTERVAL_MS = 2_000L
+private const val MAX_SESSION_FAILURE_DETAIL_LENGTH = 1_024
 
 /** SteamHelper-style bounded reconnect debt: 1, 2, 4, 8, 16, 32, then 60 seconds. */
 private fun steamAccountRecoveryDelayMs(shortSessionFailures: Long): Long {
@@ -185,6 +188,8 @@ internal class SteamContentSdkSessionBackend(
      * logged-on credential was written in the meantime, that newer one must survive the stale clear.
      */
     private val attemptCredentialGeneration = AtomicLong(NO_CREDENTIAL_GENERATION)
+    /** Synchronous intent fence for auth edges that may suspend or block while exporting/persisting a token. */
+    private val authEdgeGeneration = AtomicLong(0L)
 
     /** The one host-scheduled loop, bound to the exact session generation it maintains. */
     private class MaintenanceLoop(
@@ -477,7 +482,15 @@ internal class SteamContentSdkSessionBackend(
             reopenAccountSession(current, generation, epoch)
             return
         }
-        val prepared = platform.prepareLiveRoute()
+        val prepared =
+            try {
+                platform.prepareLiveRoute()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: IOException) {
+                record("session_recovery_route_failure", error)
+                null
+            }
         ensureRecoveryLease(generation, epoch)
         // A healthy published session remains authoritative while Steam is temporarily unreachable. No SDK
         // operation is started until the bounded live route probe succeeds.
@@ -667,6 +680,7 @@ internal class SteamContentSdkSessionBackend(
         // Invalidate the automatic-recovery lease before cancellation, so even a late route result cannot
         // publish over the explicit account the user is signing in with.
         synchronized(attemptLock) {
+            authEdgeGeneration.incrementAndGet()
             restoreWanted.set(false)
             scheduledRecoveryWanted.set(false)
             explicitRecoveryWanted.set(false)
@@ -688,7 +702,11 @@ internal class SteamContentSdkSessionBackend(
         // Claiming the pending challenge atomically keeps a second submission from answering twice.
         val challenge = pendingChallenge.get()
         if (answerText.isEmpty() || challenge == null || logoutInProgress.get()) {
-            publish(SteamSessionPhase.FAILED, messages.noGuardRequest)
+            publish(
+                SteamSessionPhase.FAILED,
+                messages.noGuardRequest,
+                failureKind = SteamSessionFailureKind.GUARD_CODE_INVALID,
+            )
             return
         }
         // The answer runs as an attempt like every other flow. It used to run in a coroutine of its own, which
@@ -729,8 +747,9 @@ internal class SteamContentSdkSessionBackend(
             if (!accepted) {
                 publish(
                     SteamSessionPhase.WAITING_FOR_CODE,
-                    messages.authRejected,
+                    messages.guardCodeInvalid,
                     verificationMethod = challenge.kind.verificationMethod(),
+                failureKind = SteamSessionFailureKind.GUARD_CODE_INVALID,
                 )
                 return@launchAttempt
             }
@@ -815,6 +834,7 @@ internal class SteamContentSdkSessionBackend(
         networkEpoch.incrementAndGet()
         val job =
             synchronized(attemptLock) {
+                authEdgeGeneration.incrementAndGet()
                 if (!logoutInProgress.compareAndSet(false, true)) return
                 pendingAttempt.getAndUpdate { pending -> pending?.takeIf { it.intent == AttemptIntent.USER } }
                 attemptJob.getAndSet(null)
@@ -1022,7 +1042,15 @@ internal class SteamContentSdkSessionBackend(
             is SteamCredentialReadResult.Value -> {
                 when (val result = admission()) {
                     Admission.Allowed -> {
-                        val prepared = preparedRoute ?: platform.prepareLiveRoute()
+                        val prepared =
+                            preparedRoute ?: try {
+                                platform.prepareLiveRoute()
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (error: IOException) {
+                                record("session_restore_route_failure", error)
+                                null
+                            }
                         ensureRecoveryLease(networkGeneration, epoch)
                         if (prepared == null) {
                             publish(
@@ -1208,12 +1236,17 @@ internal class SteamContentSdkSessionBackend(
         publish(SteamSessionPhase.SIGNING_IN, messages.connecting, accountName = accountName, hasStoredSession = false)
         val session = openSession(refreshLive = retryLiveCandidates)
         if (session == null) {
-            publish(SteamSessionPhase.FAILED, messages.unavailable, accountName = accountName)
+            publish(
+                SteamSessionPhase.FAILED,
+                messages.unavailable,
+                accountName = accountName,
+                failureKind = SteamSessionFailureKind.SDK_UNAVAILABLE,
+            )
             return true
         }
         if (!session.supportsAccountLogon()) {
             releaseSession()
-            publish(SteamSessionPhase.FAILED, messages.authRejected, accountName = accountName)
+            publish(SteamSessionPhase.FAILED, messages.sdkCapabilityUnsupported, accountName = accountName)
             return true
         }
         publish(SteamSessionPhase.SIGNING_IN, messages.checkingLoginMethod, accountName = accountName)
@@ -1225,7 +1258,7 @@ internal class SteamContentSdkSessionBackend(
         } catch (error: Throwable) {
             record("logon_command_failure", error)
             releaseSession()
-            publish(SteamSessionPhase.FAILED, messages.authRejected, accountName = accountName)
+            publish(SteamSessionPhase.FAILED, messages.internalFailure, accountName = accountName)
             return true
         } finally {
             secret.fill(0)
@@ -1488,9 +1521,10 @@ internal class SteamContentSdkSessionBackend(
                     releaseSession()
                     publish(
                         SteamSessionPhase.FAILED,
-                        messages.authRejected,
+                        messages.guardCodeInvalid,
                         accountName = accountName,
                         hasStoredSession = hasStoredSession,
+                        failureKind = SteamSessionFailureKind.GUARD_CODE_INVALID,
                     )
                 }
                 true
@@ -1529,15 +1563,81 @@ internal class SteamContentSdkSessionBackend(
         val pending = pendingChallenge.get()?.takeIf { it.session === session } ?: return false
         publish(
             SteamSessionPhase.WAITING_FOR_CODE,
-            messages.authRejected,
+            messages.guardCodeInvalid,
             accountName = accountName,
             hasStoredSession = hasStoredSession,
             verificationMethod = pending.kind.verificationMethod(),
+            failureKind = SteamSessionFailureKind.GUARD_CODE_INVALID,
         )
         return true
     }
 
-    private fun handleStateChanged(
+    private data class AcceptedAuthenticatedEdge(
+        val session: SteamContentSdkPlatformSession,
+        val edgeGeneration: Long,
+    )
+
+    private fun acceptAuthenticatedEdge(
+        stage: String,
+        accountName: String?,
+        hasStoredSession: Boolean,
+    ): AcceptedAuthenticatedEdge? {
+        val current = synchronized(attemptLock) {
+            if (!canBeginAuthenticatedEdge()) {
+                record("auth_edge_after_logout")
+                releaseSession()
+                return null
+            }
+            activeSession.get()
+        }
+        if (current == null) {
+            publishRefusedAuthenticatedEdge(stage, accountName, hasStoredSession)
+            return null
+        }
+        val edgeGeneration = synchronized(attemptLock) { authEdgeGeneration.get() }
+        return synchronized(attemptLock) {
+            ensureCurrentRecoveryPublication()
+            if (!canBeginAuthenticatedEdge() || activeSession.get() !== current || !current.publishAuthenticated()) {
+                record("authenticated_registry_publish_refused")
+                releaseSessionIfCurrent(current)
+                publishRefusedAuthenticatedEdge(stage, accountName, hasStoredSession)
+                return null
+            }
+            AcceptedAuthenticatedEdge(current, edgeGeneration)
+        }
+    }
+
+    private fun canBeginAuthenticatedEdge(): Boolean =
+        !logoutInProgress.get() && !signOutRequested.get()
+
+    private fun publishRefusedAuthenticatedEdge(
+        restoreStage: String,
+        accountName: String?,
+        hasStoredSession: Boolean,
+    ) {
+        publish(
+            if (restoreStage == "restore") SteamSessionPhase.RESTORABLE else SteamSessionPhase.FAILED,
+            if (restoreStage == "restore") messages.restoreFailed else messages.unavailable,
+            accountName = accountName,
+            hasStoredSession = hasStoredSession,
+        )
+    }
+
+    private fun ownsAuthenticatedEdge(
+        owner: Job?,
+        session: SteamContentSdkPlatformSession,
+        authorizationGeneration: Long?,
+        edgeGeneration: Long,
+    ): Boolean =
+        owner?.isActive == true &&
+            attemptJob.get() === owner &&
+            activeSession.get() === session &&
+            session.authorizationGeneration() == authorizationGeneration &&
+            authEdgeGeneration.get() == edgeGeneration &&
+            !logoutInProgress.get() &&
+            !signOutRequested.get()
+
+    private suspend fun handleStateChanged(
         state: SteamContentSdkSessionState,
         restore: Boolean,
         accountName: String?,
@@ -1648,56 +1748,53 @@ internal class SteamContentSdkSessionBackend(
         )
     }
 
-    private fun publishSignedIn(
+    private suspend fun publishSignedIn(
         accountName: String?,
         hasStoredSession: Boolean,
         stage: String,
     ) {
-        val authenticatedSession =
-            synchronized(attemptLock) {
-                ensureCurrentRecoveryPublication()
-                // USER intent invalidation takes this same lock, so no old recovery can enter the registry after
-                // the user has replaced it, even when native poll returned between cancellation checks.
-                if (logoutInProgress.get()) {
-                    record("auth_edge_after_logout")
-                    releaseSession()
-                    return
-                }
-                val current = activeSession.get()
-                if (current == null || !current.publishAuthenticated()) {
-                    record("authenticated_registry_publish_refused")
-                    current?.let(::releaseSessionIfCurrent)
-                    publish(
-                        if (stage == "restore") SteamSessionPhase.RESTORABLE else SteamSessionPhase.FAILED,
-                        if (stage == "restore") messages.restoreFailed else messages.unavailable,
-                        accountName = accountName,
-                        hasStoredSession = hasStoredSession,
-                    )
-                    return
-                }
-                current
+        val accepted = acceptAuthenticatedEdge(stage, accountName, hasStoredSession) ?: return
+        val authenticatedSession = accepted.session
+        val edgeGeneration = accepted.edgeGeneration
+        val context = currentCoroutineContext()
+        val owner = attemptJob.get()
+        val generation = authenticatedSession.authorizationGeneration()
+        // Export from the exact session whose authenticated edge was accepted. Native token export can
+        // block, so user login/logout must be able to invalidate this attempt while it runs.
+        val token = runCatching { authenticatedSession.refreshToken() }.getOrNull()
+        val persisted: Boolean
+        try {
+            if (!context.isActive || !ownsAuthenticatedEdge(owner, authenticatedSession, generation, edgeGeneration)) {
+                record("authenticated_edge_superseded")
+                return
             }
-        pendingChallenge.set(null)
-        recoveryJob.getAndSet(null)?.cancel()
-        authenticatedAtNanos.set(nowNanos())
-        // The authentication edge is the one moment the app can keep a session across a restart, so the token
-        // the SDK retained is stored here on every path that reaches this state - logon, a Guard answer, and a
-        // restore alike. The store write happens only when the SDK's retained token differs from the stored
-        // one, so a session that is already healthy does not rewrite the encrypted store on every restore.
-        val persisted = persistRetainedToken(accountName, stage)
-        // Account collections need only the authenticated edge, not the optional persona/avatar projection.
-        // Publish readiness first so Library can load immediately; enrich the header later without holding the
-        // signed-in transition behind another Steam request.
-        publish(
-            SteamSessionPhase.SIGNED_IN,
-            messages.signedIn,
-            accountName = accountName,
-            hasStoredSession = hasStoredSession || persisted,
-            isConnected = true,
-        )
-        restoreWanted.set(false)
-        scheduledRecoveryWanted.set(false)
-        startMaintenance(authenticatedSession)
+            // The Keystore and SharedPreferences commit is synchronous. Do not hold attemptLock across it:
+            // UI sign-in/logout remains non-blocking and invalidates this edge through its generation.
+            persisted = persistRetainedToken(accountName, stage, token)
+            synchronized(attemptLock) {
+                if (!context.isActive || !ownsAuthenticatedEdge(owner, authenticatedSession, generation, edgeGeneration)) {
+                    record("authenticated_edge_superseded_after_persist")
+                    return
+                }
+                ensureCurrentRecoveryPublication()
+                pendingChallenge.set(null)
+                recoveryJob.getAndSet(null)?.cancel()
+                authenticatedAtNanos.set(nowNanos())
+                publish(
+                    SteamSessionPhase.SIGNED_IN,
+                    if (persisted) messages.signedIn else messages.signedInNotSaved,
+                    accountName = accountName,
+                    // A pre-existing token counts only if it is the current account's exact retained token.
+                    hasStoredSession = persisted,
+                    isConnected = true,
+                )
+                restoreWanted.set(false)
+                scheduledRecoveryWanted.set(false)
+                startMaintenance(authenticatedSession)
+            }
+        } finally {
+            token?.fill(0)
+        }
         scope.launch {
             delay(ACCOUNT_PROFILE_DEFER_MILLIS)
             if (activeSession.get() !== authenticatedSession) return@launch
@@ -1730,19 +1827,14 @@ internal class SteamContentSdkSessionBackend(
     private fun persistRetainedToken(
         accountName: String?,
         stage: String,
+        token: ByteArray?,
     ): Boolean {
-        val session = activeSession.get()
-        val token = session?.let { runCatching { it.refreshToken() }.getOrNull() }
         val bucket = tokenLengthClass(token?.size ?: 0)
-        try {
-            val name = accountName?.takeIf { it.isNotBlank() }
-            val absent = name == null || token == null || token.isEmpty()
-            val persisted = if (absent) false else writeRetainedToken(name, token)
-            record("credential_persisted persisted=$persisted stage=$stage length_class=$bucket")
-            return persisted
-        } finally {
-            token?.fill(0)
-        }
+        val name = accountName?.takeIf { it.isNotBlank() }
+        val absent = name == null || token == null || token.isEmpty()
+        val persisted = if (absent) false else writeRetainedToken(name, token)
+        record("credential_persisted persisted=$persisted stage=$stage length_class=$bucket")
+        return persisted
     }
 
     /**
@@ -1759,7 +1851,7 @@ internal class SteamContentSdkSessionBackend(
         token: ByteArray,
     ): Boolean =
         try {
-            val stored = readStoredToken()
+            val stored = readStoredToken(accountName)
             val unchanged =
                 try {
                     stored != null && stored.contentEquals(token)
@@ -1776,7 +1868,7 @@ internal class SteamContentSdkSessionBackend(
                     ),
                 )
             }
-            val readBack = readStoredToken()
+            val readBack = readStoredToken(accountName)
             val restoredExactly =
                 try {
                     readBack != null && readBack.contentEquals(token)
@@ -1796,9 +1888,10 @@ internal class SteamContentSdkSessionBackend(
      * The caller owns the returned copy and zeroes it: it is a second plaintext copy of the same secret, and
      * neither it nor a formatted form of it is ever logged.
      */
-    private fun readStoredToken(): ByteArray? =
+    private fun readStoredToken(accountName: String): ByteArray? =
         (credentialStore.read() as? SteamCredentialReadResult.Value)
             ?.credential
+            ?.takeIf { it.accountName.equals(accountName, ignoreCase = true) }
             ?.refreshToken
             ?.toByteArray(Charsets.UTF_8)
 
@@ -1868,6 +1961,23 @@ internal class SteamContentSdkSessionBackend(
      * one, but that is read from [lastAttemptFailure] by the caller, which starts the retry as a new attempt;
      * this return value only says that the attempt that produced the failure is finished.
      */
+    private fun SteamContentSdkSessionFailure.toUiFailureKind(): SteamSessionFailureKind =
+        when (this) {
+            SteamContentSdkSessionFailure.INVALID_INPUT -> SteamSessionFailureKind.INVALID_INPUT
+            SteamContentSdkSessionFailure.AUTHENTICATION_FAILED -> SteamSessionFailureKind.CREDENTIALS_INVALID
+            SteamContentSdkSessionFailure.NETWORK -> SteamSessionFailureKind.NETWORK_OR_ROUTE
+            SteamContentSdkSessionFailure.UNSUPPORTED -> SteamSessionFailureKind.UNSUPPORTED
+            SteamContentSdkSessionFailure.SESSION_EXPIRED -> SteamSessionFailureKind.SESSION_EXPIRED
+            SteamContentSdkSessionFailure.RATE_LIMITED -> SteamSessionFailureKind.RATE_LIMITED
+            SteamContentSdkSessionFailure.INTERNAL,
+            SteamContentSdkSessionFailure.PROTOCOL_ADAPTER,
+            -> SteamSessionFailureKind.INTERNAL
+            SteamContentSdkSessionFailure.CANCELLED -> SteamSessionFailureKind.UNKNOWN
+            SteamContentSdkSessionFailure.NONE,
+            SteamContentSdkSessionFailure.UNKNOWN,
+            -> SteamSessionFailureKind.UNKNOWN
+        }
+
     private fun publishAttemptFailure(
         restore: Boolean,
         accountName: String?,
@@ -1935,10 +2045,20 @@ internal class SteamContentSdkSessionBackend(
                     if (failure == SteamContentSdkSessionFailure.NETWORK) {
                         if (restore) messages.restoreFailed else messages.networkFailed
                     } else {
-                        if (restore) messages.restoreFailed else messages.authRejected
+                        when (failure) {
+                            SteamContentSdkSessionFailure.INVALID_INPUT -> messages.enterCredentials
+                            SteamContentSdkSessionFailure.AUTHENTICATION_FAILED -> messages.credentialsInvalid
+                            SteamContentSdkSessionFailure.UNSUPPORTED -> messages.sdkCapabilityUnsupported
+                            SteamContentSdkSessionFailure.INTERNAL,
+                            SteamContentSdkSessionFailure.PROTOCOL_ADAPTER,
+                            -> messages.internalFailure
+                            else -> if (restore) messages.restoreFailed else messages.authRejected
+                        }
                     },
                     accountName = accountName,
                     hasStoredSession = hasStoredSession,
+                    failureKind = failure.toUiFailureKind(),
+                    failureDetail = sdkDetail?.filterNot(Char::isISOControl)?.take(MAX_SESSION_FAILURE_DETAIL_LENGTH),
                 )
         }
         return true
@@ -1959,6 +2079,8 @@ internal class SteamContentSdkSessionBackend(
         isConnected: Boolean = false,
         personaName: String? = null,
         avatarUrl: String? = null,
+        failureKind: SteamSessionFailureKind? = null,
+        failureDetail: String? = null,
     ) {
         ensureCurrentRecoveryPublication()
         val previous = mutableSession.value
@@ -1971,6 +2093,8 @@ internal class SteamContentSdkSessionBackend(
                 personaName = personaName ?: previous.personaName,
                 avatarUrl = avatarUrl ?: previous.avatarUrl,
                 message = message,
+                failureKind = failureKind,
+                failureDetail = failureDetail,
                 requiresCode = requiresCode,
                 awaitingDeviceConfirmation = awaitingDeviceConfirmation,
                 verificationMethod = verificationMethod,

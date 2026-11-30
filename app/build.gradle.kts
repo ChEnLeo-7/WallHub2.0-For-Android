@@ -233,9 +233,8 @@ dependencies {
     implementation(libs.javax.inject)
     implementation(libs.json)
     implementation(libs.ktor.client.okhttp)
-    // Steam Content SDK: the app's Steam session, Workshop, and content backend. The AAR is a local,
-    // gitignored preview published from the SDK repository.
-    implementation("io.steamcontent.sdk:sc-content-android-preview:0.1.162")
+    // Steam Content SDK: the app's Steam session, Workshop, and content backend.
+    implementation("io.steamcontent.sdk:sc-content-android-preview:0.1.169-playback97")
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.coroutines.jdk8)

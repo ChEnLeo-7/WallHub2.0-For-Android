@@ -959,7 +959,7 @@ class LibraryViewModel
             if (!session.hasValidLibrarySession) {
                 refreshWhenSignedIn = true
                 if (session.shouldRestoreSession(explicit = true, nowMs = System.currentTimeMillis())) {
-                    steamSessionRepository.restorePersistedSession()
+                    steamSessionRepository.reconnectPersistedSession()
                 }
                 return
             }

@@ -162,12 +162,16 @@ private fun readBoundedCmDirectoryBody(body: ResponseBody): String? {
     val output = java.io.ByteArrayOutputStream()
     val chunk = ByteArray(8 * 1024)
     val input = body.byteStream()
-    while (true) {
-        val remaining = MAX_CM_LIST_CACHE_BYTES + 1L - output.size().toLong()
-        if (remaining <= 0L) return null
-        val read = input.read(chunk, 0, minOf(chunk.size.toLong(), remaining).toInt())
-        if (read < 0) break
-        output.write(chunk, 0, read)
+    try {
+        while (true) {
+            val remaining = MAX_CM_LIST_CACHE_BYTES + 1L - output.size().toLong()
+            if (remaining <= 0L) return null
+            val read = input.read(chunk, 0, minOf(chunk.size.toLong(), remaining).toInt())
+            if (read < 0) break
+            output.write(chunk, 0, read)
+        }
+    } catch (_: IOException) {
+        return null
     }
     val bytes = output.toByteArray()
     if (bytes.size.toLong() > MAX_CM_LIST_CACHE_BYTES) return null

@@ -221,22 +221,21 @@ internal fun HomeScreen(
     DisposableEffect(Unit) {
         onDispose { onBottomNavigationCollapsedChanged(false) }
     }
-    val filterDrawerState = rememberDrawerState(DrawerValue.Closed)
-    val filterDrawerScope = rememberCoroutineScope()
-    val filterDrawerModalActive =
-        filterDrawerState.currentValue == DrawerValue.Open ||
-            filterDrawerState.targetValue == DrawerValue.Open
+    var filtersOpen by rememberSaveable { mutableStateOf(false) }
+    var filtersDocked by remember { mutableStateOf(false) }
+    val filterDrawerModalActive = filtersOpen
+    var modalFiltersActive by remember { mutableStateOf(false) }
     val filterDrawerTitle = stringResource(R.string.home_filter_drawer_title)
-    LaunchedEffect(filterDrawerModalActive, activeItemId, cardScene.closing) {
+    LaunchedEffect(modalFiltersActive, activeItemId, cardScene.closing) {
         onContextMenuActiveChanged(
-            filterDrawerModalActive || (activeItemId != null && !cardScene.closing),
+            modalFiltersActive || (activeItemId != null && !cardScene.closing),
         )
     }
     DisposableEffect(Unit) {
         onDispose { onContextMenuActiveChanged(false) }
     }
     BackHandler(enabled = filterDrawerModalActive) {
-        filterDrawerScope.launch { filterDrawerState.close() }
+        filtersOpen = false
     }
     var handledScrollToTopRequest by rememberSaveable { mutableIntStateOf(scrollToTopRequest) }
     var handledSearchToken by remember { mutableLongStateOf(state.successfulSearchToken) }
@@ -266,13 +265,15 @@ internal fun HomeScreen(
                 gridState.firstVisibleItemScrollOffset > FILTER_COLLAPSE_OFFSET_PX
         }
     }
-    ModalNavigationDrawer(
-        drawerState = filterDrawerState,
-        gesturesEnabled = filterDrawerState.isOpen,
-        drawerContent = {
+    HomeAdaptiveFilterLayout(
+        open = filtersOpen,
+        onOpenChanged = { filtersOpen = it },
+        onDockedChanged = { filtersDocked = it },
+        onModalActiveChanged = { modalFiltersActive = it },
+        filterContent = { paneModifier ->
             ModalDrawerSheet(
                 modifier =
-                    Modifier
+                    paneModifier
                         .fillMaxHeight()
                         .widthIn(max = 420.dp)
                         .imePadding()
@@ -286,14 +287,16 @@ internal fun HomeScreen(
                     state = state,
                     isOpen = filterDrawerModalActive,
                     onAction = onAction,
-                    onDismiss = { filterDrawerScope.launch { filterDrawerState.close() } },
+                    onDismiss = { filtersOpen = false },
                     title = filterDrawerTitle,
+                    // Applying filters should close the home filter pane in both docked and modal layouts.
+                    dismissOnApply = true,
                 )
             }
         },
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            val chromeHidden = filterDrawerModalActive || (activeItemId != null && !cardScene.closing)
+            val chromeHidden = modalFiltersActive || (activeItemId != null && !cardScene.closing)
             var homeContentTopPx by remember { mutableStateOf(0) }
             val homeTopMaskPx =
                 with(LocalDensity.current) {
@@ -315,7 +318,7 @@ internal fun HomeScreen(
                     filtersCollapsed = filtersCollapsed,
                     filtersOpen = filterDrawerModalActive,
                     bottomNavigationCollapsed = bottomNavigationCollapsed,
-                    onOpenFilters = { filterDrawerScope.launch { filterDrawerState.open() } },
+                    onOpenFilters = { filtersOpen = true },
                     searchBoundsInRoot = searchBoundsInRoot,
                     onSearchBoundsChanged = { searchBoundsInRoot = it },
                     focusManager = focusManager,
@@ -378,7 +381,7 @@ internal fun HomeScreen(
                     onQueryChanged = { onAction(HomeAction.QueryChanged(it)) },
                     onSubmitSearch = { onAction(HomeAction.SubmitSearch) },
                     onClear = { onAction(HomeAction.QueryChanged("")) },
-                    onToggleFilters = { filterDrawerScope.launch { filterDrawerState.open() } },
+                    onToggleFilters = { filtersOpen = true },
                     onSearchBoundsChanged = { searchBoundsInRoot = it },
                     modifier =
                         Modifier
@@ -387,7 +390,7 @@ internal fun HomeScreen(
                             .padding(bottom = searchBottomPadding),
                 )
             }
-            if (filterDrawerModalActive) floatingNavigation()
+            if (modalFiltersActive) floatingNavigation()
         }
     }
 }

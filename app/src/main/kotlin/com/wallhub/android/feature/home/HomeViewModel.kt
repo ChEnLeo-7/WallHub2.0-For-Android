@@ -309,9 +309,10 @@ class HomeViewModel
 
         private fun advanceRequestGeneration(): Long {
             loadJob?.cancel()
-            authorNameJobs.values.forEach(Job::cancel)
+            val authorJobs = authorNameJobs.values.toList()
             authorNameJobs.clear()
             authorNameRequests.clear()
+            authorJobs.forEach(Job::cancel)
             requestVersion += 1
             return requestVersion
         }

@@ -97,14 +97,25 @@ data class ProfileCounts(
 internal fun profileCountsForSignedOut() =
     ProfileCounts(ProfileCountState.SignInRequired, ProfileCountState.SignInRequired)
 
+internal fun SteamSessionState.hasSavedRestorableProfile(): Boolean =
+    hasStoredSession &&
+        phase in setOf(SteamSessionPhase.RESTORABLE, SteamSessionPhase.FAILED)
+
+internal fun profileCountsForSessionUnavailable(): ProfileCounts =
+    ProfileCounts(ProfileCountState.Unavailable, ProfileCountState.Unavailable)
+
 internal fun AccountWorkshopCounts.toProfileCounts(session: SteamSessionState): ProfileCounts {
     val accountMatches =
-        session.phase == SteamSessionPhase.SIGNED_IN &&
-            session.isConnected &&
-            !session.accountName.isNullOrBlank() &&
-            session.accountName.equals(accountName, ignoreCase = true)
+        !session.accountName.isNullOrBlank() &&
+            session.accountName.equals(accountName, ignoreCase = true) &&
+            ((session.phase == SteamSessionPhase.SIGNED_IN && session.isConnected) ||
+                session.hasSavedRestorableProfile())
     if (!accountMatches || !isValid) {
-        return if (session.phase == SteamSessionPhase.SIGNED_IN) ProfileCounts() else profileCountsForSignedOut()
+        return when {
+            session.phase == SteamSessionPhase.SIGNED_IN && session.isConnected -> ProfileCounts()
+            session.hasSavedRestorableProfile() -> profileCountsForSessionUnavailable()
+            else -> profileCountsForSignedOut()
+        }
     }
     if (isLoading) return ProfileCounts()
     return ProfileCounts(
@@ -117,7 +128,7 @@ internal fun AccountWorkshopCounts.toProfileCounts(session: SteamSessionState): 
 class ProfileViewModel
     @Inject
     constructor(
-        sessionRepository: SteamSessionRepository,
+        private val sessionRepository: SteamSessionRepository,
         private val accountRepository: AccountWorkshopRepository,
         private val playtimeRepository: SteamPlaytimeRepository,
     ) : ViewModel() {
@@ -151,6 +162,11 @@ class ProfileViewModel
                             _counts.value = ProfileCounts()
                             _runtimeHours.value = null
                         }
+                        current.hasSavedRestorableProfile() -> {
+                            cancelProfileLoad()
+                            loadedAccount = null
+                            _counts.value = accountRepository.collectionCounts.value.toProfileCounts(current)
+                        }
                         else -> {
                             cancelProfileLoad()
                             loadedAccount = null
@@ -160,6 +176,10 @@ class ProfileViewModel
                     }
                 }
             }
+        }
+
+        fun retryReconnect() {
+            sessionRepository.reconnectPersistedSession()
         }
 
         fun setVisible(visible: Boolean) {
@@ -237,7 +257,9 @@ fun ProfileRoute(
     val counts by viewModel.counts.collectAsStateWithLifecycle()
     val runtimeHours by viewModel.runtimeHours.collectAsStateWithLifecycle()
     val isSignedIn = session.phase == SteamSessionPhase.SIGNED_IN && session.isConnected
+    val hasSavedSession = session.hasSavedRestorableProfile()
     val isRestoring = session.phase == SteamSessionPhase.SIGNING_IN && session.hasStoredSession
+    val onRetryRestore = viewModel::retryReconnect
     DisposableEffect(viewModel) {
         viewModel.setVisible(true)
         onDispose { viewModel.setVisible(false) }
@@ -260,6 +282,9 @@ fun ProfileRoute(
                 runtimeHours = runtimeHours,
                 counts = counts,
                 isSignedIn = isSignedIn,
+                isRestoring = isRestoring,
+                hasSavedSession = hasSavedSession,
+                onRetryRestore = onRetryRestore,
                 enabled = !isRestoring,
                 onOpenSettings = onOpenSettings,
                 onOpenSubscriptions = onOpenSubscriptions,
@@ -275,6 +300,8 @@ fun ProfileRoute(
                 counts = counts,
                 isSignedIn = isSignedIn,
                 isRestoring = isRestoring,
+                hasSavedSession = hasSavedSession,
+                onRetryRestore = onRetryRestore,
                 onOpenDownloads = onOpenDownloads,
                 onOpenLocal = onOpenLocal,
                 onOpenSubscriptions = onOpenSubscriptions,
@@ -293,6 +320,8 @@ internal fun ProfileMd3Content(
     counts: ProfileCounts,
     isSignedIn: Boolean,
     isRestoring: Boolean,
+    hasSavedSession: Boolean,
+    onRetryRestore: () -> Unit,
     onOpenDownloads: () -> Unit,
     onOpenLocal: () -> Unit,
     onOpenSubscriptions: () -> Unit,
@@ -301,6 +330,8 @@ internal fun ProfileMd3Content(
     modifier: Modifier = Modifier,
 ) {
     val style = wallHubStyle()
+    val isSessionRestored = session.phase == SteamSessionPhase.SIGNING_IN && session.hasStoredSession
+    val showRuntimeSummary = session.phase == SteamSessionPhase.SIGNED_IN || isSessionRestored || hasSavedSession
     LazyColumn(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -310,10 +341,7 @@ internal fun ProfileMd3Content(
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth().padding(top = 24.dp)) {
                 AsyncImage(model = session.avatarUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(112.dp).clip(style.shapes.card))
                 Text(session.personaName ?: session.accountName ?: stringResource(R.string.profile_anonymous), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = 12.dp))
-                if (
-                    session.phase == SteamSessionPhase.SIGNED_IN ||
-                    (session.phase == SteamSessionPhase.SIGNING_IN && session.hasStoredSession)
-                ) {
+                if (showRuntimeSummary) {
                     Text(
                         stringResource(
                             R.string.profile_runtime_summary,
@@ -325,11 +353,13 @@ internal fun ProfileMd3Content(
                         modifier = Modifier.padding(top = 4.dp),
                     )
                 }
-                if (
+                when {
+                    hasSavedSession -> TextButton(onClick = onRetryRestore, enabled = !isRestoring) {
+                        Text(stringResource(R.string.settings_action_reconnect_steam))
+                    }
                     session.phase != SteamSessionPhase.SIGNED_IN &&
-                    !(session.phase == SteamSessionPhase.SIGNING_IN && session.hasStoredSession)
-                ) {
-                    TextButton(onClick = onOpenLogin) { Text(stringResource(R.string.profile_sign_in)) }
+                        !(session.phase == SteamSessionPhase.SIGNING_IN && session.hasStoredSession) ->
+                        TextButton(onClick = onOpenLogin) { Text(stringResource(R.string.profile_sign_in)) }
                 }
             }
         }
@@ -337,6 +367,8 @@ internal fun ProfileMd3Content(
             ProfileStats(
                 counts = counts,
                 isSignedIn = isSignedIn,
+                hasSavedSession = hasSavedSession,
+                onRetryRestore = onRetryRestore,
                 enabled = !isRestoring,
                 onOpenSubscriptions = onOpenSubscriptions,
                 onOpenFavorites = onOpenFavorites,
@@ -357,6 +389,9 @@ internal fun BettboxProfileContent(
     runtimeHours: Int?,
     counts: ProfileCounts,
     isSignedIn: Boolean,
+    isRestoring: Boolean,
+    hasSavedSession: Boolean,
+    onRetryRestore: () -> Unit,
     enabled: Boolean,
     onOpenSettings: () -> Unit,
     onOpenSubscriptions: () -> Unit,
@@ -383,10 +418,12 @@ internal fun BettboxProfileContent(
                     verticalAlignment = Alignment.Top,
                 ) {
                     Column(modifier = Modifier.weight(0.42f)) {
-                        ProfileBettboxIdentity(session, runtimeHours, onOpenLogin)
+                        ProfileBettboxIdentity(session, runtimeHours, hasSavedSession, isRestoring, onRetryRestore, onOpenLogin)
                         ProfileBettboxStats(
                             counts = counts,
                             isSignedIn = isSignedIn,
+                            hasSavedSession = hasSavedSession,
+                            onRetryRestore = onRetryRestore,
                             enabled = enabled,
                             onOpenSubscriptions = onOpenSubscriptions,
                             onOpenFavorites = onOpenFavorites,
@@ -403,11 +440,13 @@ internal fun BettboxProfileContent(
                 }
             }
         } else {
-            item { ProfileBettboxIdentity(session, runtimeHours, onOpenLogin) }
+            item { ProfileBettboxIdentity(session, runtimeHours, hasSavedSession, isRestoring, onRetryRestore, onOpenLogin) }
             item {
                 ProfileBettboxStats(
                     counts = counts,
                     isSignedIn = isSignedIn,
+                    hasSavedSession = hasSavedSession,
+                    onRetryRestore = onRetryRestore,
                     enabled = enabled,
                     onOpenSubscriptions = onOpenSubscriptions,
                     onOpenFavorites = onOpenFavorites,
@@ -431,9 +470,14 @@ internal fun BettboxProfileContent(
 private fun ProfileBettboxIdentity(
     session: SteamSessionState,
     runtimeHours: Int?,
+    hasSavedSession: Boolean,
+    isRestoring: Boolean,
+    onRetryRestore: () -> Unit,
     onOpenLogin: () -> Unit,
 ) {
     val style = wallHubStyle()
+    val isSessionRestored = session.phase == SteamSessionPhase.SIGNING_IN && session.hasStoredSession
+    val showRuntimeSummary = session.phase == SteamSessionPhase.SIGNED_IN || isSessionRestored || hasSavedSession
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.fillMaxWidth().padding(top = 24.dp),
@@ -449,10 +493,7 @@ private fun ProfileBettboxIdentity(
             style = MaterialTheme.typography.headlineSmall,
             modifier = Modifier.padding(top = 12.dp),
         )
-        if (
-            session.phase == SteamSessionPhase.SIGNED_IN ||
-            (session.phase == SteamSessionPhase.SIGNING_IN && session.hasStoredSession)
-        ) {
+        if (showRuntimeSummary) {
             Text(
                 stringResource(
                     R.string.profile_runtime_summary,
@@ -464,11 +505,13 @@ private fun ProfileBettboxIdentity(
                 modifier = Modifier.padding(top = 4.dp),
             )
         }
-        if (
+        when {
+            hasSavedSession -> TextButton(onClick = onRetryRestore, enabled = !isRestoring) {
+                Text(stringResource(R.string.settings_action_reconnect_steam))
+            }
             session.phase != SteamSessionPhase.SIGNED_IN &&
-            !(session.phase == SteamSessionPhase.SIGNING_IN && session.hasStoredSession)
-        ) {
-            TextButton(onClick = onOpenLogin) { Text(stringResource(R.string.profile_sign_in)) }
+                !(session.phase == SteamSessionPhase.SIGNING_IN && session.hasStoredSession) ->
+                TextButton(onClick = onOpenLogin) { Text(stringResource(R.string.profile_sign_in)) }
         }
     }
 }
@@ -521,6 +564,8 @@ private fun ProfileVersionLabel() {
 private fun ProfileBettboxStats(
     counts: ProfileCounts,
     isSignedIn: Boolean,
+    hasSavedSession: Boolean,
+    onRetryRestore: () -> Unit,
     enabled: Boolean,
     onOpenSubscriptions: () -> Unit,
     onOpenFavorites: () -> Unit,
@@ -543,14 +588,14 @@ private fun ProfileBettboxStats(
             ProfileBettboxStat(
                 title = stringResource(R.string.profile_subscriptions),
                 state = counts.subscriptions,
-                onClick = if (isSignedIn) onOpenSubscriptions else onOpenLogin,
+                onClick = if (isSignedIn) onOpenSubscriptions else if (hasSavedSession) onRetryRestore else onOpenLogin,
                 enabled = enabled,
                 modifier = Modifier.weight(1f),
             )
             ProfileBettboxStat(
                 title = stringResource(R.string.profile_favorites),
                 state = counts.favorites,
-                onClick = if (isSignedIn) onOpenFavorites else onOpenLogin,
+                onClick = if (isSignedIn) onOpenFavorites else if (hasSavedSession) onRetryRestore else onOpenLogin,
                 enabled = enabled,
                 modifier = Modifier.weight(1f),
             )
@@ -634,6 +679,8 @@ internal fun ProfileBettboxEntry(
 private fun ProfileStats(
     counts: ProfileCounts,
     isSignedIn: Boolean,
+    hasSavedSession: Boolean,
+    onRetryRestore: () -> Unit,
     enabled: Boolean,
     onOpenSubscriptions: () -> Unit,
     onOpenFavorites: () -> Unit,
@@ -643,13 +690,13 @@ private fun ProfileStats(
         val oneColumn = maxWidth < 360.dp
         if (oneColumn) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ProfileStatCard(stringResource(R.string.profile_subscriptions), counts.subscriptions, if (isSignedIn) onOpenSubscriptions else onOpenLogin, enabled, Modifier.fillMaxWidth())
-                ProfileStatCard(stringResource(R.string.profile_favorites), counts.favorites, if (isSignedIn) onOpenFavorites else onOpenLogin, enabled, Modifier.fillMaxWidth())
+                ProfileStatCard(stringResource(R.string.profile_subscriptions), counts.subscriptions, if (isSignedIn) onOpenSubscriptions else if (hasSavedSession) onRetryRestore else onOpenLogin, enabled, Modifier.fillMaxWidth())
+                ProfileStatCard(stringResource(R.string.profile_favorites), counts.favorites, if (isSignedIn) onOpenFavorites else if (hasSavedSession) onRetryRestore else onOpenLogin, enabled, Modifier.fillMaxWidth())
             }
         } else {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ProfileStatCard(stringResource(R.string.profile_subscriptions), counts.subscriptions, if (isSignedIn) onOpenSubscriptions else onOpenLogin, enabled, Modifier.weight(1f))
-                ProfileStatCard(stringResource(R.string.profile_favorites), counts.favorites, if (isSignedIn) onOpenFavorites else onOpenLogin, enabled, Modifier.weight(1f))
+                ProfileStatCard(stringResource(R.string.profile_subscriptions), counts.subscriptions, if (isSignedIn) onOpenSubscriptions else if (hasSavedSession) onRetryRestore else onOpenLogin, enabled, Modifier.weight(1f))
+                ProfileStatCard(stringResource(R.string.profile_favorites), counts.favorites, if (isSignedIn) onOpenFavorites else if (hasSavedSession) onRetryRestore else onOpenLogin, enabled, Modifier.weight(1f))
             }
         }
     }

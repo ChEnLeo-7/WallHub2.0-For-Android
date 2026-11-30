@@ -6,6 +6,7 @@ import com.wallhub.android.core.model.HomeCardAction
 import com.wallhub.android.core.model.SettingsRepository
 import com.wallhub.android.core.model.ThemePreference
 import com.wallhub.android.core.model.normalizedStreamCacheLimitMb
+import com.wallhub.android.core.model.WorkshopVideoPlaybackFeedback
 import com.wallhub.android.core.model.WorkshopVideoReadDemand
 import com.wallhub.android.core.model.WorkshopVideoReadKind
 import com.wallhub.android.core.model.WorkshopVideoOpenRequest
@@ -181,7 +182,7 @@ class SteamContentSdkVideoStreamSessionTest {
 
             val stream = repository.open(7L)
             try {
-                assertEquals(32L * 1024L * 1024L, sdkSession.requestedCacheCapacityBytes)
+                assertEquals(96L * 1024L * 1024L, sdkSession.requestedCacheCapacityBytes)
             } finally {
                 stream.close()
                 root.deleteRecursively()
@@ -288,12 +289,14 @@ class SteamContentSdkVideoStreamSessionTest {
     fun `sequential read demand forwards player buffer and delivered throughput`() {
         val fixture = fixture(contentLength = 1_000L)
 
+        fixture.session.updatePlaybackFeedback(
+            WorkshopVideoPlaybackFeedback(deliveredBytesPerSecond = 4_000_000L),
+        )
         fixture.session.updateReadDemand(
             WorkshopVideoReadDemand(
                 position = 250L,
                 bufferedBytes = 350L,
                 kind = WorkshopVideoReadKind.SEQUENTIAL,
-                deliveredBytesPerSecond = 4_000_000L,
             ),
         )
 
@@ -517,7 +520,7 @@ class SteamContentSdkVideoStreamSessionTest {
             manifestId: Long,
             cacheCapacityBytes: Long,
         ): SteamContentSdkRangeStream {
-            require(cacheCapacityBytes <= 64L * 1024L * 1024L) {
+            require(cacheCapacityBytes <= 96L * 1024L * 1024L) {
                 "stream cache capacity exceeds the per-stream ceiling"
             }
             requestedCacheCapacityBytes = cacheCapacityBytes

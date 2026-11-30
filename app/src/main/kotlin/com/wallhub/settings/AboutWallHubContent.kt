@@ -73,7 +73,7 @@ internal data class WallHubPerson(
         get() = "https://avatars.githubusercontent.com/u/$githubUserId?v=4&s=160"
 }
 
-internal const val WALLHUB_QQ_GROUP_NUMBER = "1082323527"
+internal const val WALLHUB_QQ_GROUP_NUMBER = "1092461447"
 internal const val WALLHUB_QQ_GROUP_JOIN_URI =
     "mqqapi://card/show_pslcard?src_type=internal&version=1&uin=$WALLHUB_QQ_GROUP_NUMBER&card_type=group&source=qrcode"
 internal const val WALLHUB_REPOSITORY_LABEL = "ChEnLeo-7/WallHub2.0-For-Android"

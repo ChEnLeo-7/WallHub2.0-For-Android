@@ -8,6 +8,10 @@
     <string name='library_sort_updated'>更新日期（最新优先）</string>
     <string name='library_sort_created'>创建日期（最新优先）</string>
     <string name='app_saved_steam_session_expired'>已保存的 Steam 登录已失效，请重新登录。</string>
+    <string name='app_exit_confirmation_title'>退出 WallHub？</string>
+    <string name='app_exit_confirmation_message'>确定要退出应用吗？</string>
+    <string name='app_exit_confirmation_cancel'>取消</string>
+    <string name='app_exit_confirmation_confirm'>退出</string>
     <string name='app_starting'>正在启动 WallHub…</string>
     <string name='setup_welcome_title'>欢迎使用 WallHub</string>
     <string name='setup_welcome_description'>在 Android 上浏览、下载与管理 Wallpaper Engine 创意工坊内容。</string>
@@ -766,6 +770,9 @@
     <string name='detail_no_comments'>暂时没有评论</string>
     <string name='detail_no_description'>该壁纸没有提供简介。</string>
     <string name='detail_online_playback_failed'>Steam 在线播放失败</string>
+    <string name='detail_online_playback_session_invalidated'>播放期间 Steam 会话已失效，请重试以重新连接。</string>
+    <string name='detail_online_playback_cdn_exhausted'>所有 Steam 视频线路均失败，请检查网络线路后重试。</string>
+    <string name='detail_error_details_title'>错误详情</string>
     <string name='detail_online_video_init_failed'>无法初始化 Steam 在线分块播放</string>
     <string name='detail_online_video_player'>Steam 在线播放</string>
     <string name='detail_open_steam_page'>打开 Steam 页面</string>
@@ -1188,7 +1195,12 @@
     <string name='backend_steam_access_unavailable'>直连与内置线路均不可用</string>
     <string name='backend_steam_access_using_recent_route'>线路刷新失败，继续使用最近可用线路</string>
     <string name='backend_steam_anonymous_account'>匿名 Steam 账户</string>
-    <string name='backend_steam_auth_rejected'>Steam 拒绝了本次登录或验证。</string>
+    <string name='backend_steam_auth_rejected'>Steam 无法验证本次登录。</string>
+    <string name='backend_steam_credentials_invalid'>Steam 用户名或密码不正确。</string>
+    <string name='backend_steam_guard_code_invalid'>Steam Guard 验证码被拒绝或已过期，请重新输入。</string>
+    <string name='backend_steam_capability_unsupported'>当前 Steam 登录组件不支持账号登录。</string>
+    <string name='backend_steam_internal_failure'>Steam 登录组件发生内部错误，请重试；如果仍然失败，请复制错误详情。</string>
+    <string name='backend_steam_error_details'>查看错误详情</string>
     <string name='backend_steam_rate_limited'>请求过于频繁，登录暂时暂停。WallHub 将至少等待一小时后再尝试；重启应用会重新计时。</string>
     <string name='backend_steam_challenge_unsupported'>本次 Steam 登录要求的验证方式 WallHub 无法完成。</string>
     <string name='backend_steam_code_submitted'>已提交验证码，正在等待 Steam 确认…</string>
@@ -1219,6 +1231,7 @@
     <string name='backend_steam_signed_out'>已退出 Steam 登录，并清除本机保存的登录状态。</string>
     <string name='backend_steam_sign_out_incomplete'>已退出 Steam 登录，但无法从本机移除已保存的登录状态。</string>
     <string name='backend_steam_sdk_session_only'>已登录 Steam。WallHub 会维持该会话，并在连接中断时自动重连。</string>
+    <string name='backend_steam_signed_in_not_saved'>本次已登录 Steam，但 WallHub 未能保存登录状态；关闭应用后将无法恢复，请重新登录以重试保存。</string>
     <string name='backend_steam_sdk_session_unavailable'>此设备上 Steam Content SDK 会话不可用。</string>
     <string name='workshop_placeholder_title'>壁纸 %1$d</string>
     <string name='workshop_placeholder_steam_user'>Steam 用户</string>

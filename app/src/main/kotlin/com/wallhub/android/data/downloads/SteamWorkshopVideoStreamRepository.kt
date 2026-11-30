@@ -5,6 +5,7 @@ import android.util.Log
 import com.wallhub.android.core.model.SettingsRepository
 import com.wallhub.android.core.model.normalizedStreamCacheLimitMb
 import com.wallhub.android.core.model.WorkshopVideoOpenRequest
+import com.wallhub.android.core.model.DiagnosticWorkshopVideoReadSession
 import java.security.MessageDigest
 import com.wallhub.android.core.model.WorkshopVideoStreamRepository
 import com.wallhub.android.core.model.WorkshopVideoStreamSession
@@ -256,8 +257,33 @@ internal class CoordinatedVideoStreamSession(
     private val delegate: WorkshopVideoStreamSession,
     private val playbackLease: Closeable,
     private val closeReservation: VideoStreamCloseReservation,
-) : WorkshopVideoStreamSession by delegate {
+) : WorkshopVideoStreamSession by delegate, DiagnosticWorkshopVideoReadSession {
     private val closed = AtomicBoolean(false)
+    private val deliveredBytes = AtomicLong(0L)
+
+    override fun playbackFeedback() = delegate.playbackFeedback()
+
+    override fun updatePlaybackFeedback(feedback: com.wallhub.android.core.model.WorkshopVideoPlaybackFeedback) {
+        delegate.updatePlaybackFeedback(feedback)
+    }
+
+    override fun deliveredBytesToPlayer(): Long = deliveredBytes.get()
+
+    override fun reportBytesDeliveredToPlayer(bytes: Int) {
+        if (bytes > 0) deliveredBytes.addAndGet(bytes.toLong())
+    }
+
+    override fun readAtBlocking(
+        position: Long,
+        destination: ByteArray,
+        destinationOffset: Int,
+        length: Int,
+        diagnosticReadId: Long,
+    ): Int {
+        val diagnosticDelegate = delegate as? DiagnosticWorkshopVideoReadSession
+        return diagnosticDelegate?.readAtBlocking(position, destination, destinationOffset, length, diagnosticReadId)
+            ?: delegate.readAtBlocking(position, destination, destinationOffset, length)
+    }
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
@@ -321,5 +347,6 @@ private fun streamCacheNamespace(
         .joinToString("") { byte -> "%02x".format(byte) }
 }
 
-private const val SDK_STREAM_MEMORY_CACHE_BYTES = 32L * 1024L * 1024L
+// Keep headroom beyond the 64 MiB planner window for chunk-rounded boundaries and in-flight reservations.
+private const val SDK_STREAM_MEMORY_CACHE_BYTES = 96L * 1024L * 1024L
 private const val BYTES_PER_MB = 1024L * 1024L

@@ -107,6 +107,7 @@ internal data class SteamContentSdkStreamTelemetry(
     val foregroundDecodeMicros: Long = 0L,
     val cancelledRequests: Long = 0L,
     val cancelledBytes: Long = 0L,
+    val foregroundReused: Long = 0L,
 )
 
 internal interface SteamContentSdkRangeStream : Closeable {
@@ -131,6 +132,18 @@ internal interface SteamContentSdkRangeStream : Closeable {
 
     /** Advances the SDK seek generation synchronously before reading the new position. */
     fun seek(position: Long): Long
+
+    /**
+     * Reports whether the persistent page cache already holds the bytes at [position] for [length].
+     *
+     * The demand planner skips a prefetch for a window this process can serve from disk, so a seek back
+     * into already-played content does not fetch it again. A stream without a page cache keeps the
+     * default, which plans every demand exactly as before.
+     */
+    fun isCachedWindow(
+        position: Long,
+        length: Long,
+    ): Boolean = false
 
     fun cancelPlaybackDemand()
 

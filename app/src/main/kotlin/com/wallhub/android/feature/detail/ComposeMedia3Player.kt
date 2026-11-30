@@ -87,20 +87,9 @@ internal fun ComposeMedia3Player(
     onFullscreenChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     inlineCornerRadius: Dp? = null,
+    managePlaybackLifecycle: Boolean = true,
 ) {
-    val lifecycleOwner = LocalLifecycleOwner.current
-    val lifecycleGate = remember(player) { PlaybackLifecycleGate({ player.playWhenReady }, player::pause, player::play) }
-    DisposableEffect(player, lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_STOP -> lifecycleGate.onStop()
-                Lifecycle.Event.ON_START -> lifecycleGate.onStart()
-                else -> Unit
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
+    PlayerPlaybackLifecycleEffect(player, managePlaybackLifecycle)
     var holdDoubleSpeedActive by remember(player) { mutableStateOf(false) }
     var holdSpeedFrame by remember(player) { mutableStateOf<Bitmap?>(null) }
     var holdSpeed by remember(player) { mutableStateOf(2f) }
@@ -178,6 +167,25 @@ internal fun ComposeMedia3Player(
                     .align(Alignment.TopCenter)
                     .padding(top = indicatorTopPadding),
         )
+    }
+}
+
+@Composable
+private fun PlayerPlaybackLifecycleEffect(player: Player, enabled: Boolean) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val lifecycleGate = remember(player) { PlaybackLifecycleGate({ player.playWhenReady }, player::pause, player::play) }
+    DisposableEffect(player, lifecycleOwner, enabled) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (enabled) {
+                when (event) {
+                    Lifecycle.Event.ON_STOP -> lifecycleGate.onStop()
+                    Lifecycle.Event.ON_START -> lifecycleGate.onStart()
+                    else -> Unit
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 }
 

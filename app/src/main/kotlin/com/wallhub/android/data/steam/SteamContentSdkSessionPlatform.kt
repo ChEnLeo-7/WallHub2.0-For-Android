@@ -467,8 +467,14 @@ internal class SteamContentSdkEnginePlatform(
     override suspend fun openWithLiveCandidates(): SteamContentSdkPlatformSession? =
         openPlatformRoute(refreshLive = true)
 
-    private suspend fun openPlatformRoute(refreshLive: Boolean): SteamContentSdkPlatformSession? =
-        routes.platformRoute(refreshLive = refreshLive)?.let(::openRoute)
+    private suspend fun openPlatformRoute(refreshLive: Boolean): SteamContentSdkPlatformSession? {
+        val route = routes.platformRoute(refreshLive = refreshLive)
+        if (route == null) {
+            Log.w(SDK_DIAGNOSTIC_TAG, "[CM-DIAG] stage=route_unavailable refreshLive=$refreshLive")
+            return null
+        }
+        return openRoute(route)
+    }
 
     private fun openRoute(route: SteamContentSdkEngine.Route): SteamContentSdkPlatformSession? {
         val traceId = SDK_DIAGNOSTIC_SEQUENCE.incrementAndGet()

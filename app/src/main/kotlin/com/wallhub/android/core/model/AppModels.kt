@@ -102,6 +102,20 @@ enum class SteamVerificationMethod {
     DEVICE_CONFIRMATION,
 }
 
+enum class SteamSessionFailureKind {
+    INVALID_INPUT,
+    CREDENTIALS_INVALID,
+    GUARD_CODE_INVALID,
+    NETWORK_OR_ROUTE,
+    SDK_UNAVAILABLE,
+    UNSUPPORTED,
+    SESSION_EXPIRED,
+    RATE_LIMITED,
+    TIMEOUT,
+    INTERNAL,
+    UNKNOWN,
+}
+
 enum class SteamSessionPhase {
     SIGNED_OUT,
     RESTORABLE,
@@ -119,6 +133,8 @@ data class SteamSessionState(
     val personaName: String? = null,
     val avatarUrl: String? = null,
     val message: String? = null,
+    val failureKind: SteamSessionFailureKind? = null,
+    val failureDetail: String? = null,
     val requiresCode: Boolean = false,
     val awaitingDeviceConfirmation: Boolean = false,
     val verificationMethod: SteamVerificationMethod? = null,

@@ -2,7 +2,6 @@
 .kotlin/
 build/
 **/build/
-/sc-sdk-maven/
 /app/src/main/jniLibs/
 /build-logic/bin/
 local.properties
@@ -38,4 +37,11 @@ signing.properties
 /app/src/testFocused/snapshots/
 /app/src/testFocused/res/
 /artifacts/
+/b/
 /*.log
+/*.png
+/*.mpkg
+
+# Optional local-only release helper
+/scripts/push-build-install.sh
+/scripts/publish-github-release.sh

@@ -165,6 +165,7 @@ private class SteamContentSdkEngineRangeStream(
                 foregroundDecodeMicros = value.foregroundDecodeMicros,
                 cancelledRequests = value.cancelledRequests,
                 cancelledBytes = value.cancelledBytes,
+                foregroundReused = value.foregroundReused,
             )
         }
 

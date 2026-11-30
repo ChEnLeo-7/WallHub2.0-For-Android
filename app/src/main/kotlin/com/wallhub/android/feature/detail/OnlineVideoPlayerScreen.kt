@@ -7,7 +7,10 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
+import android.net.TrafficStats
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import android.view.View
 import android.view.ViewGroup
@@ -25,9 +28,13 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -45,9 +52,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.dp
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -70,13 +80,16 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import com.wallhub.android.BuildConfig
 import com.wallhub.android.R
 import com.wallhub.android.app.DebugVideoCommandBus
 import com.wallhub.android.core.designsystem.WallHubEmptyState
 import com.wallhub.android.core.designsystem.WallHubPageScaffold
 import com.wallhub.android.core.designsystem.WallHubSizeTokens
 import com.wallhub.android.core.designsystem.WallHubSpacing
+import com.wallhub.android.core.model.DiagnosticWorkshopVideoReadSession
 import com.wallhub.android.core.model.WorkshopVideoCdnProvider
+import com.wallhub.android.core.model.WorkshopVideoPlaybackFeedback
 import com.wallhub.android.core.model.WorkshopVideoReadDemand
 import com.wallhub.android.core.model.WorkshopVideoReadKind
 import com.wallhub.android.core.model.WorkshopVideoStreamRepository
@@ -91,7 +104,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.io.IOException
-import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.coroutineContext
 import kotlin.coroutines.resume
 import javax.inject.Inject
@@ -99,12 +111,95 @@ import kotlin.math.min
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.PlayArrow
 
+private fun PlaybackException.playbackFailureSummary(context: Context): String {
+    return when (workshopVideoStreamFailureOrNull()?.failure) {
+        com.wallhub.android.core.model.WorkshopVideoStreamFailure.SESSION_INVALIDATED ->
+            context.getString(R.string.detail_online_playback_session_invalidated)
+        com.wallhub.android.core.model.WorkshopVideoStreamFailure.CDN_ROUTE_EXHAUSTED ->
+            context.getString(R.string.detail_online_playback_cdn_exhausted)
+        null -> context.getString(R.string.detail_online_playback_failed)
+    }
+}
+
+data class PlaybackErrorSnapshot(
+    val uiMessage: String,
+    val exceptionType: String,
+    val exceptionMessage: String?,
+    val causeChain: String,
+    val media3ErrorCode: Int,
+    val media3ErrorCodeName: String,
+    val playerState: Int,
+    val positionMs: Long,
+    val bufferedMs: Long,
+    val isLoading: Boolean,
+    val playWhenReady: Boolean,
+    val streamFailure: String?,
+    val contentLength: Long?,
+    val cdnProvider: String?,
+    val cdnHost: String?,
+) {
+    fun report(): String = buildString {
+        appendLine("WallHub online playback error")
+        appendLine("ui_message=${uiMessage.singleLineForReport()}")
+        appendLine("media3_error_code=$media3ErrorCode")
+        appendLine("media3_error_name=$media3ErrorCodeName")
+        appendLine("exception=$exceptionType: ${exceptionMessage.orEmpty().singleLineForReport()}")
+        appendLine("cause_chain=${causeChain.singleLineForReport()}")
+        appendLine("player_state=$playerState")
+        appendLine("position_ms=$positionMs")
+        appendLine("buffered_ms=$bufferedMs")
+        appendLine("is_loading=$isLoading")
+        appendLine("play_when_ready=$playWhenReady")
+        streamFailure?.let { appendLine("stream_failure=${it.singleLineForReport()}") }
+        contentLength?.let { appendLine("content_length=$it") }
+        cdnProvider?.let { appendLine("cdn_provider=${it.singleLineForReport()}") }
+        cdnHost?.let { appendLine("cdn_host=${it.singleLineForReport()}") }
+    }.take(MAX_PLAYBACK_ERROR_REPORT_LENGTH)
+}
+
+private fun String.singleLineForReport(): String =
+    filterNot(Char::isISOControl).replace(Regex("\\s+"), " ").trim().take(MAX_PLAYBACK_ERROR_FIELD_LENGTH)
+
+private const val MAX_PLAYBACK_ERROR_CAUSES = 8
+private const val MAX_PLAYBACK_ERROR_FIELD_LENGTH = 240
+private const val MAX_PLAYBACK_ERROR_REPORT_LENGTH = 4_000
+
+internal fun buildPlaybackErrorSnapshot(
+    error: PlaybackException,
+    uiMessage: String,
+    player: ExoPlayer,
+    stream: WorkshopVideoStreamSession,
+): PlaybackErrorSnapshot {
+    val causes = generateSequence<Throwable>(error) { it.cause }.take(MAX_PLAYBACK_ERROR_CAUSES)
+        .map { cause -> "${cause.javaClass.simpleName}: ${cause.message.orEmpty()}" }
+        .toList()
+    val typedFailure = error.workshopVideoStreamFailureOrNull()
+    return PlaybackErrorSnapshot(
+        uiMessage = uiMessage,
+        exceptionType = error.javaClass.simpleName,
+        exceptionMessage = error.message,
+        causeChain = causes.joinToString(" <- "),
+        media3ErrorCode = error.errorCode,
+        media3ErrorCodeName = error.errorCodeName,
+        playerState = player.playbackState,
+        positionMs = player.currentPosition,
+        bufferedMs = (player.bufferedPosition - player.currentPosition).coerceAtLeast(0L),
+        isLoading = player.isLoading,
+        playWhenReady = player.playWhenReady,
+        streamFailure = typedFailure?.failure?.name,
+        contentLength = stream.contentLength,
+        cdnProvider = stream.currentCdnProvider?.name,
+        cdnHost = stream.currentCdnHost,
+    )
+}
+
 data class OnlineVideoPlayerUiState(
     val title: String = "",
     val stream: WorkshopVideoStreamSession? = null,
     val isLoading: Boolean = true,
     val error: DetailUiText? = null,
     val resumePositionMs: Long = 0L,
+    val playWhenReady: Boolean = true,
 )
 
 @HiltViewModel
@@ -119,6 +214,8 @@ class OnlineVideoPlayerViewModel
         private val playbackStartNoticeGate = PlaybackStartNoticeGate()
         private var loadJob: Job? = null
         private var loadGeneration = 0L
+        private var backgrounded = false
+        private var pendingResume: VideoPlaybackCheckpoint? = null
 
         val uiState: StateFlow<OnlineVideoPlayerUiState> = mutableState.asStateFlow()
 
@@ -128,11 +225,36 @@ class OnlineVideoPlayerViewModel
             load()
         }
 
-        fun load(resumePositionMs: Long = 0L) {
+        fun load(resumePositionMs: Long = 0L) = open(VideoPlaybackCheckpoint(resumePositionMs, true))
+
+        fun onPlaybackStopped(checkpoint: VideoPlaybackCheckpoint?) {
+            if (backgrounded) return
+            backgrounded = true
+            val current = mutableState.value
+            pendingResume = checkpoint ?: if (current.stream != null || current.isLoading) {
+                VideoPlaybackCheckpoint(current.resumePositionMs, current.playWhenReady)
+            } else null
+            ++loadGeneration
+            loadJob?.cancel()
+            current.stream?.close()
+            mutableState.value = current.copy(stream = null, isLoading = false)
+        }
+
+        fun onPlaybackStarted() {
+            if (!backgrounded) return
+            backgrounded = false
+            val checkpoint = pendingResume ?: return
+            pendingResume = null
+            open(checkpoint)
+        }
+
+        private fun open(checkpoint: VideoPlaybackCheckpoint) {
+            if (backgrounded) { pendingResume = checkpoint; return }
+            val resumePositionMs = checkpoint.positionMs
             val generation = ++loadGeneration
             loadJob?.cancel()
             val previousStream = mutableState.value.stream
-            mutableState.value = OnlineVideoPlayerUiState(isLoading = true, resumePositionMs = resumePositionMs)
+            mutableState.value = OnlineVideoPlayerUiState(isLoading = true, resumePositionMs = resumePositionMs, playWhenReady = checkpoint.playWhenReady)
             previousStream?.close()
             loadJob = viewModelScope.launch {
                 var openedStream: WorkshopVideoStreamSession? = null
@@ -146,6 +268,7 @@ class OnlineVideoPlayerViewModel
                             stream = openedStream,
                             isLoading = false,
                             resumePositionMs = resumePositionMs,
+                            playWhenReady = checkpoint.playWhenReady,
                         )
                     openedStream = null
                 } catch (error: CancellationException) {
@@ -190,6 +313,8 @@ fun OnlineVideoPlayerRoute(
         state = state,
         onBack = onBack,
         onRetry = viewModel::load,
+        onPlaybackStopped = viewModel::onPlaybackStopped,
+        onPlaybackStarted = viewModel::onPlaybackStarted,
         fullscreen = fullscreen,
         onFullscreenChange = { fullscreen = it },
         shouldShowPlaybackStartNotice = viewModel::consumePlaybackStartNotice,
@@ -203,6 +328,8 @@ fun OnlineVideoPlayerScreen(
     onRetry: (Long) -> Unit,
     fullscreen: Boolean,
     onFullscreenChange: (Boolean) -> Unit,
+    onPlaybackStopped: (VideoPlaybackCheckpoint?) -> Unit = {},
+    onPlaybackStarted: () -> Unit = {},
     shouldShowPlaybackStartNotice: () -> Boolean = { true },
 ) {
     val hapticFeedback = LocalHapticFeedback.current
@@ -229,14 +356,8 @@ fun OnlineVideoPlayerScreen(
             ).show()
         }
     }
-    val playback =
-        state.stream?.let { stream ->
-            rememberSteamChunkPlayback(
-                stream = stream,
-                startPositionMs = state.resumePositionMs,
-                onFirstFrameRendered = onFirstFrameRendered,
-            )
-        }
+    val playback = rememberOnlinePlayback(state, onFirstFrameRendered)
+    OnlinePlayerLifecycleEffect(playback, onPlaybackStopped, onPlaybackStarted)
     LaunchedEffect(state.stream, playback?.rawError) {
         val failedPlayback = playback ?: return@LaunchedEffect
         val playerError = failedPlayback.rawError ?: return@LaunchedEffect
@@ -248,9 +369,7 @@ fun OnlineVideoPlayerScreen(
     }
     BackHandler(enabled = fullscreen) { onFullscreenChange(false) }
     FullscreenSystemBarsEffect(enabled = fullscreen)
-    LaunchedEffect(state.stream) {
-        if (state.stream == null) onFullscreenChange(false)
-    }
+    ResetFullscreenWithoutStream(state.stream, onFullscreenChange)
     AnimatedContent(
         targetState = fullscreen && playback != null,
         modifier = Modifier.fillMaxSize(),
@@ -300,7 +419,7 @@ fun OnlineVideoPlayerScreen(
                     playback != null ->
                         SteamChunkVideoPlayer(
                             playback = playback,
-                            fullscreen = false,
+                                        fullscreen = false,
                             onFullscreenChange = onFullscreenChange,
                             onRetry = {
                                 recoveryBudget.resetForManualRetry()
@@ -315,15 +434,54 @@ fun OnlineVideoPlayerScreen(
 }
 
 @Composable
+private fun ResetFullscreenWithoutStream(stream: WorkshopVideoStreamSession?, onFullscreenChange: (Boolean) -> Unit) {
+    LaunchedEffect(stream) {
+        if (stream == null) onFullscreenChange(false)
+    }
+}
+
+@Composable
+private fun rememberOnlinePlayback(
+    state: OnlineVideoPlayerUiState,
+    onFirstFrameRendered: () -> Unit,
+): SteamChunkPlayback? =
+    state.stream?.let { stream ->
+        rememberSteamChunkPlayback(
+            stream = stream,
+            startPositionMs = state.resumePositionMs,
+            playWhenReady = state.playWhenReady,
+            onFirstFrameRendered = onFirstFrameRendered,
+        )
+    }
+
+@Composable
+private fun OnlinePlayerLifecycleEffect(
+    playback: SteamChunkPlayback?,
+    onStopped: (VideoPlaybackCheckpoint?) -> Unit,
+    onStarted: () -> Unit,
+) {
+    val player = playback?.player
+    OnlinePlaybackLifecycleEffect(
+        onStop = {
+            val checkpoint = player?.let { VideoPlaybackCheckpoint(it.currentPosition.coerceAtLeast(0L), it.playWhenReady) }
+            player?.stop()
+            onStopped(checkpoint)
+        },
+        onStart = onStarted,
+    )
+}
+
+@Composable
 internal fun rememberSteamChunkPlayback(
     stream: WorkshopVideoStreamSession,
     startPositionMs: Long = 0L,
+    playWhenReady: Boolean = true,
     onFirstFrameRendered: () -> Unit,
 ): SteamChunkPlayback {
     val context = LocalContext.current
     val player =
         remember(stream) {
-            createSteamChunkPlayer(context = context, stream = stream, startPositionMs = startPositionMs)
+            createSteamChunkPlayer(context = context, stream = stream, startPositionMs = startPositionMs).also { it.playWhenReady = playWhenReady }
         }
     return rememberSteamChunkPlaybackState(
         stream = stream,
@@ -361,12 +519,10 @@ internal fun createSteamChunkPlayer(
         .setLoadControl(createSteamStreamingLoadControl())
         .build()
         .also { player ->
-            val demandFeedback = PlayerDemandFeedback(player, stream.contentLength)
-            player.addListener(demandFeedback)
             val mediaItem = MediaItem.fromUri(Uri.parse("steamchunk://${stream.fileName}"))
             val mediaSource =
                 ProgressiveMediaSource
-                    .Factory(SteamChunkDataSourceFactory(stream, demandFeedback))
+                    .Factory(SteamChunkDataSourceFactory(stream))
                     .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(STREAM_LOAD_RETRY_COUNT))
                     .createMediaSource(mediaItem)
             player.setMediaSource(mediaSource)
@@ -399,12 +555,18 @@ private fun rememberSteamChunkPlaybackState(
     var renderedFirstFrame by remember(stream, player) {
         mutableStateOf(player.videoSize.width > 0 && player.videoSize.height > 0)
     }
+    val diagnosticContext = LocalContext.current.applicationContext
     var rawPlaybackError by remember(stream, player) {
         mutableStateOf<PlaybackException?>(player.playerError)
     }
     var playbackError by remember(stream, player) {
-        mutableStateOf(player.playerError?.toDetailUiText(R.string.detail_online_playback_failed))
+        mutableStateOf(
+            player.playerError?.let { error ->
+                DetailUiText.Dynamic(error.playbackFailureSummary(diagnosticContext))
+            },
+        )
     }
+    var errorSnapshot by remember(stream, player) { mutableStateOf<PlaybackErrorSnapshot?>(null) }
     var firstFrameCallbackDelivered by remember(stream, player) { mutableStateOf(false) }
     val onFirstFrameRenderedState by rememberUpdatedState(onFirstFrameRendered)
     DisposableEffect(player, stream) {
@@ -413,15 +575,46 @@ private fun rememberSteamChunkPlaybackState(
         var rebufferStartedAtMs = 0L
         var rebufferCount = 0
         var totalRebufferMs = 0L
+        val diagnostics = AndroidPlaybackDiagnosticJournal.open(diagnosticContext, enabled = BuildConfig.DEBUG)
+        val uidRxSampler = PlaybackUidRxSampler()
+        val deliveredByteSampler = PlaybackUidRxSampler()
+        val demandEstimator = PlaybackDemandEstimator()
+        fun recordDiagnostic(event: String, extraFields: Map<String, Any> = emptyMap()) {
+            diagnostics?.record(
+                event,
+                mapOf(
+                    "state" to player.playbackState,
+                    "position_ms" to player.currentPosition,
+                    "buffered_ms" to (player.bufferedPosition - player.currentPosition).coerceAtLeast(0L),
+                    "play_when_ready" to player.playWhenReady,
+                    "is_playing" to player.isPlaying,
+                    "is_loading" to player.isLoading,
+                    "rebuffer_count" to rebufferCount,
+                    "completed_rebuffer_ms" to totalRebufferMs,
+                    "active_rebuffer_ms" to
+                        if (rebufferStartedAtMs > 0L) {
+                            (android.os.SystemClock.elapsedRealtime() - rebufferStartedAtMs).coerceAtLeast(0L)
+                        } else {
+                            0L
+                        },
+                ) + extraFields,
+            )
+        }
+        recordDiagnostic("session_start")
         val listener =
             object : Player.Listener {
                 override fun onRenderedFirstFrame() {
                     renderedFirstFrame = true
                     playbackStarted = true
-                    Log.i(
-                        STREAM_PLAYER_LOG_TAG,
-                        "firstFrameMs=${android.os.SystemClock.elapsedRealtime() - playbackCreatedAtMs} " +
-                            "positionMs=${player.currentPosition}",
+                    recordDiagnostic("first_frame")
+                    StreamTelemetry.player(
+                        stream = stream,
+                        event = "first_frame",
+                        fields =
+                            mapOf(
+                                "elapsed_ms" to (android.os.SystemClock.elapsedRealtime() - playbackCreatedAtMs),
+                                "position_ms" to player.currentPosition,
+                            ),
                     )
                     if (!firstFrameCallbackDelivered) {
                         firstFrameCallbackDelivered = true
@@ -431,7 +624,15 @@ private fun rememberSteamChunkPlaybackState(
 
                 override fun onPlayerError(error: PlaybackException) {
                     rawPlaybackError = error
-                    playbackError = error.toDetailUiText(R.string.detail_online_playback_failed)
+                    val uiMessage = error.playbackFailureSummary(diagnosticContext)
+                    playbackError = DetailUiText.Dynamic(uiMessage)
+                    errorSnapshot = buildPlaybackErrorSnapshot(error, uiMessage, player, stream)
+                    recordDiagnostic("error", mapOf("media3_error_code" to error.errorCode))
+                    StreamTelemetry.player(
+                        stream = stream,
+                        event = "error",
+                        fields = mapOf("error_type" to error.errorCodeName),
+                    )
                 }
 
                 override fun onPlaybackStateChanged(playbackState: Int) {
@@ -441,11 +642,17 @@ private fun rememberSteamChunkPlaybackState(
                         playbackState == Player.STATE_BUFFERING && playbackStarted && rebufferStartedAtMs == 0L -> {
                             rebufferStartedAtMs = nowMs
                             rebufferCount += 1
+                            recordDiagnostic("rebuffer_start")
                             stream.reportPlaybackRebuffer()
-                            Log.i(
-                                STREAM_PLAYER_LOG_TAG,
-                                "rebufferStart count=$rebufferCount positionMs=${player.currentPosition} " +
-                                    "bufferedMs=$bufferedMs",
+                            StreamTelemetry.player(
+                                stream = stream,
+                                event = "rebuffer_start",
+                                fields =
+                                    mapOf(
+                                        "count" to rebufferCount,
+                                        "position_ms" to player.currentPosition,
+                                        "buffered_ms" to bufferedMs,
+                                    ),
                             )
                         }
 
@@ -453,18 +660,33 @@ private fun rememberSteamChunkPlaybackState(
                             val rebufferMs = nowMs - rebufferStartedAtMs
                             totalRebufferMs += rebufferMs
                             rebufferStartedAtMs = 0L
-                            Log.i(
-                                STREAM_PLAYER_LOG_TAG,
-                                "rebufferRecovered count=$rebufferCount rebufferMs=$rebufferMs " +
-                                    "totalRebufferMs=$totalRebufferMs positionMs=${player.currentPosition} " +
-                                    "bufferedMs=$bufferedMs",
+                            recordDiagnostic("rebuffer_recovered")
+                            StreamTelemetry.player(
+                                stream = stream,
+                                event = "rebuffer_recovered",
+                                fields =
+                                    mapOf(
+                                        "count" to rebufferCount,
+                                        "rebuffer_ms" to rebufferMs,
+                                        "total_rebuffer_ms" to totalRebufferMs,
+                                        "position_ms" to player.currentPosition,
+                                        "buffered_ms" to bufferedMs,
+                                    ),
                             )
                         }
                     }
-                    Log.d(
-                        STREAM_PLAYER_LOG_TAG,
-                        "state=$playbackState positionMs=${player.currentPosition} bufferedMs=$bufferedMs " +
-                            "rebufferCount=$rebufferCount totalRebufferMs=$totalRebufferMs",
+                    recordDiagnostic("state")
+                    StreamTelemetry.player(
+                        stream = stream,
+                        event = "state",
+                        fields =
+                            mapOf(
+                                "state" to playbackState,
+                                "position_ms" to player.currentPosition,
+                                "buffered_ms" to bufferedMs,
+                                "rebuffer_count" to rebufferCount,
+                                "total_rebuffer_ms" to totalRebufferMs,
+                            ),
                     )
                 }
 
@@ -473,6 +695,18 @@ private fun rememberSteamChunkPlaybackState(
                     newPosition: Player.PositionInfo,
                     reason: Int,
                 ) {
+                    recordDiagnostic(
+                        "position_discontinuity",
+                        mapOf(
+                            "old_position_ms" to oldPosition.positionMs,
+                            "new_position_ms" to newPosition.positionMs,
+                            "reason" to reason,
+                            "old_period_index" to oldPosition.mediaItemIndex,
+                            "new_period_index" to newPosition.mediaItemIndex,
+                            "old_window_index" to oldPosition.windowIndex,
+                            "new_window_index" to newPosition.windowIndex,
+                        ),
+                    )
                     StreamTelemetry.player(
                         stream = stream,
                         event = "position_discontinuity",
@@ -480,6 +714,59 @@ private fun rememberSteamChunkPlaybackState(
                     )
                 }
             }
+        val bufferSampleHandler = Handler(Looper.getMainLooper())
+        val bufferSampleTask =
+            object : Runnable {
+                override fun run() {
+                    val sampleAtMs = android.os.SystemClock.elapsedRealtime()
+                    val uidRxBytes = TrafficStats.getUidRxBytes(android.os.Process.myUid())
+                    val uidRx = uidRxSampler.sample(uidRxBytes, sampleAtMs)
+                    val delivered = deliveredByteSampler.sample(stream.deliveredBytesToPlayer(), sampleAtMs)
+                    val bufferedDurationMs = (player.bufferedPosition - player.currentPosition).coerceAtLeast(0L)
+                    val demandEstimate =
+                        demandEstimator.estimate(
+                            bufferedDurationMs = bufferedDurationMs,
+                            mediaBitrateBitsPerSecond = player.videoFormat?.bitrate?.toLong() ?: 0L,
+                            deliveredBytesPerSecond = delivered.bytesPerSecond,
+                        )
+                    stream.updatePlaybackFeedback(
+                        WorkshopVideoPlaybackFeedback(
+                            forwardBufferedBytes = demandEstimate.bufferedBytes,
+                            bitrateBitsPerSecond = demandEstimate.bitrateBitsPerSecond,
+                            deliveredBytesPerSecond = demandEstimate.deliveredBytesPerSecond,
+                        ),
+                    )
+                    recordDiagnostic(
+                        "sample",
+                        mapOf(
+                            "uid_rx_bytes_total" to uidRx.totalBytes,
+                            "uid_rx_delta_bytes" to uidRx.deltaBytes,
+                            "uid_rx_bytes_per_second" to uidRx.bytesPerSecond,
+                            "uid_rx_valid" to uidRx.valid,
+                            "player_bytes_total" to delivered.totalBytes,
+                            "player_bytes_delta" to delivered.deltaBytes,
+                            "player_bytes_per_second" to delivered.bytesPerSecond,
+                            "player_rate_valid" to delivered.valid,
+                        ),
+                    )
+                    if (player.playbackState != Player.STATE_IDLE) {
+                        val bufferedMs = (player.bufferedPosition - player.currentPosition).coerceAtLeast(0L)
+                        StreamTelemetry.player(
+                            stream = stream,
+                            event = "buffer_sample",
+                            fields =
+                                mapOf(
+                                    "state" to player.playbackState,
+                                    "position_ms" to player.currentPosition,
+                                    "buffered_ms" to bufferedMs,
+                                    "is_loading" to player.isLoading,
+                                ),
+                        )
+                    }
+                    bufferSampleHandler.postDelayed(this, PLAYER_BUFFER_SAMPLE_INTERVAL_MS)
+                }
+            }
+        bufferSampleHandler.post(bufferSampleTask)
         val analyticsListener =
             object : AnalyticsListener {
                 override fun onDroppedVideoFrames(
@@ -500,6 +787,9 @@ private fun rememberSteamChunkPlaybackState(
         onDispose {
             player.removeListener(listener)
             player.removeAnalyticsListener(analyticsListener)
+            bufferSampleHandler.removeCallbacks(bufferSampleTask)
+            recordDiagnostic("session_end")
+            diagnostics?.close()
             val unfinishedRebufferMs =
                 rebufferStartedAtMs.takeIf { it > 0L }?.let { android.os.SystemClock.elapsedRealtime() - it } ?: 0L
             Log.i(
@@ -515,6 +805,7 @@ private fun rememberSteamChunkPlaybackState(
         renderedFirstFrame = renderedFirstFrame,
         error = playbackError,
         rawError = rawPlaybackError,
+        errorSnapshot = errorSnapshot,
         debugSeek = player.debugSeekSeam(stream),
     )
 }
@@ -524,6 +815,7 @@ internal data class SteamChunkPlayback(
     val renderedFirstFrame: Boolean,
     val error: DetailUiText?,
     val rawError: PlaybackException?,
+    val errorSnapshot: PlaybackErrorSnapshot?,
     val debugSeek: WorkshopVideoDebugSeek,
 )
 
@@ -558,6 +850,7 @@ internal fun SteamChunkVideoPlayer(
             player = playback.player,
             fullscreen = fullscreen,
             onFullscreenChange = onFullscreenChange,
+            managePlaybackLifecycle = false,
             modifier = Modifier.fillMaxSize(),
             inlineCornerRadius = inlineCornerRadius,
         )
@@ -593,8 +886,27 @@ internal fun SteamChunkVideoPlayer(
                     modifier = Modifier.padding(WallHubSpacing.md),
                 ) {
                     Text(text = error.resolve())
-                    onRetry?.let { retry ->
-                        TextButton(onClick = retry) { Text(stringResource(R.string.detail_retry)) }
+                    playback.errorSnapshot?.let { snapshot ->
+                        Text(
+                            text = snapshot.report(),
+                            modifier =
+                                Modifier
+                                    .heightIn(max = 180.dp)
+                                    .verticalScroll(rememberScrollState()),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                        )
+                    }
+                    Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(WallHubSpacing.xs)) {
+                        onRetry?.let { retry ->
+                            TextButton(onClick = retry) { Text(stringResource(R.string.detail_retry)) }
+                        }
+                        playback.errorSnapshot?.let { snapshot ->
+                            val clipboard = LocalClipboardManager.current
+                            TextButton(onClick = { clipboard.setText(AnnotatedString(snapshot.report())) }) {
+                                Text(stringResource(R.string.detail_copy_error_details))
+                            }
+                        }
                     }
                 }
             }
@@ -733,69 +1045,12 @@ private tailrec fun Context.findActivity(): Activity? =
         else -> null
     }
 
-internal class PlayerDemandFeedback(
-    private val player: Player,
-    private val contentLength: Long,
-) : Player.Listener {
-    private val bufferedBytes = AtomicReference(0L)
-    private val deliveredBytesPerSecond = AtomicReference(0L)
-    private val lastSampleAtMs = AtomicReference(0L)
-
-    override fun onIsLoadingChanged(isLoading: Boolean) {
-        update()
-    }
-
-    override fun onPlaybackStateChanged(playbackState: Int) {
-        update()
-    }
-
-    override fun onEvents(player: Player, events: Player.Events) {
-        update()
-    }
-
-    private fun update() {
-        val bufferedMs = (player.bufferedPosition - player.currentPosition).coerceAtLeast(0L)
-        val durationMs = player.duration
-        bufferedBytes.set(
-            if (durationMs > 0L && contentLength > 0L) {
-                (bufferedMs * contentLength / durationMs).coerceIn(0L, contentLength)
-            } else {
-                0L
-            },
-        )
-    }
-
-    fun bufferedBytes(): Long = bufferedBytes.get()
-
-    fun deliveredBytesPerSecond(): Long = deliveredBytesPerSecond.get()
-
-    fun recordDelivered(bytes: Int, elapsedMs: Long, nowMs: Long) {
-        if (bytes <= 0 || elapsedMs < MIN_RATE_SAMPLE_MS) return
-        val previousAt = lastSampleAtMs.getAndSet(nowMs)
-        val sampleBytesPerSecond = (bytes.toLong() * 1_000L / elapsedMs).coerceAtLeast(1L)
-        val previous = deliveredBytesPerSecond.get()
-        deliveredBytesPerSecond.set(
-            if (previousAt == 0L || nowMs - previousAt > THROUGHPUT_STALE_MS) {
-                sampleBytesPerSecond
-            } else {
-                (previous * 3L + sampleBytesPerSecond) / 4L
-            },
-        )
-    }
-
-    private companion object {
-        const val MIN_RATE_SAMPLE_MS = 25L
-        const val THROUGHPUT_STALE_MS = 5_000L
-    }
-}
-
 internal class SteamChunkDataSourceFactory(
     private val stream: WorkshopVideoStreamSession,
-    private val feedback: PlayerDemandFeedback? = null,
 ) : DataSource.Factory {
     private val cursor = StreamByteCursor()
 
-    override fun createDataSource(): DataSource = SteamChunkDataSource(stream, cursor, feedback)
+    override fun createDataSource(): DataSource = SteamChunkDataSource(stream, cursor)
 }
 
 /** Shared across Media3 data-source instances so reopen-at-cursor is not mistaken for a seek. */
@@ -841,7 +1096,6 @@ internal class StreamDemandThrottle(
 internal class SteamChunkDataSource(
     private val stream: WorkshopVideoStreamSession,
     private val cursor: StreamByteCursor = StreamByteCursor(),
-    private val feedback: PlayerDemandFeedback? = null,
     private val clockMs: () -> Long = android.os.SystemClock::elapsedRealtime,
     private val demandThrottle: StreamDemandThrottle = StreamDemandThrottle(),
 ) : BaseDataSource(false) {
@@ -883,20 +1137,48 @@ internal class SteamChunkDataSource(
         if (length == 0) return 0
         if (bytesRemaining == 0L) return C.RESULT_END_OF_INPUT
         val requestedLength = min(length.toLong(), min(bytesRemaining, STREAM_READ_WINDOW_BYTES)).toInt()
+        val readId = StreamTelemetry.nextReadId()
+        // The data source knows the exact byte range in this synchronous read. Use only that window;
+        // Media3's time buffer has no local bitrate map, so it is not converted to estimated bytes.
         publishDemand(
             position = readPosition,
-            bufferedBytes = feedback?.bufferedBytes() ?: requestedLength.toLong(),
+            // This read is not buffered yet; it is the foreground critical range. Mark zero so the SDK
+            // leaves its chunk to the synchronous reader and spends speculative workers on later chunks.
+            bufferedBytes = 0L,
             kind = WorkshopVideoReadKind.SEQUENTIAL,
+            diagnosticReadId = readId,
         )
         val readStartedMs = android.os.SystemClock.elapsedRealtime()
+        StreamTelemetry.data(
+            stream,
+            "read_start",
+            mapOf(
+                "read_id" to readId,
+                "position" to readPosition,
+                "requested" to requestedLength,
+                "demand_position" to readPosition,
+                "demand_buffered" to 0L,
+                "remaining" to bytesRemaining,
+            ),
+        )
         val read =
             try {
-                stream.readAtBlocking(
-                    position = readPosition,
-                    destination = buffer,
-                    destinationOffset = offset,
-                    length = requestedLength,
-                )
+                if (stream is DiagnosticWorkshopVideoReadSession) {
+                    stream.readAtBlocking(
+                        position = readPosition,
+                        destination = buffer,
+                        destinationOffset = offset,
+                        length = requestedLength,
+                        diagnosticReadId = readId,
+                    )
+                } else {
+                    stream.readAtBlocking(
+                        position = readPosition,
+                        destination = buffer,
+                        destinationOffset = offset,
+                        length = requestedLength,
+                    )
+                }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: IOException) {
@@ -904,6 +1186,7 @@ internal class SteamChunkDataSource(
                     stream,
                     "read_failed",
                     mapOf(
+                        "read_id" to readId,
                         "position" to readPosition,
                         "failure_type" to "io",
                         "elapsed_ms" to (android.os.SystemClock.elapsedRealtime() - readStartedMs),
@@ -918,6 +1201,7 @@ internal class SteamChunkDataSource(
                     stream,
                     "read_failed",
                     mapOf(
+                        "read_id" to readId,
                         "position" to readPosition,
                         "failure_type" to "unexpected",
                         "elapsed_ms" to (android.os.SystemClock.elapsedRealtime() - readStartedMs),
@@ -925,15 +1209,28 @@ internal class SteamChunkDataSource(
                 )
                 throw IOException("Steam video chunk read failed", error)
             }
-        if (read == 0) return C.RESULT_END_OF_INPUT
+        if (read == 0) {
+            StreamTelemetry.data(
+                stream,
+                "read_end",
+                mapOf("read_id" to readId, "bytes" to 0, "elapsed_ms" to (android.os.SystemClock.elapsedRealtime() - readStartedMs)),
+            )
+            return C.RESULT_END_OF_INPUT
+        }
         readPosition += read
         bytesRemaining -= read
-        feedback?.recordDelivered(
-            bytes = read,
-            elapsedMs = android.os.SystemClock.elapsedRealtime() - readStartedMs,
-            nowMs = android.os.SystemClock.elapsedRealtime(),
+        StreamTelemetry.data(
+            stream,
+            "read_end",
+            mapOf(
+                "read_id" to readId,
+                "position" to readPosition,
+                "bytes" to read,
+                "elapsed_ms" to (android.os.SystemClock.elapsedRealtime() - readStartedMs),
+            ),
         )
         cursor.advance(readPosition)
+        stream.reportBytesDeliveredToPlayer(read)
         bytesTransferred(read)
         if (lastReadLogPosition == Long.MIN_VALUE || readPosition - lastReadLogPosition >= STREAM_LOG_INTERVAL_BYTES) {
             lastReadLogPosition = readPosition
@@ -955,20 +1252,32 @@ internal class SteamChunkDataSource(
         bufferedBytes: Long,
         kind: WorkshopVideoReadKind,
         force: Boolean = false,
+        diagnosticReadId: Long = 0L,
     ) {
         if (!demandThrottle.shouldPublish(position, clockMs(), force)) return
+        val feedback = stream.playbackFeedback()
+        // `position` is the progressive DataSource's file-byte cursor. Media3's forward buffer estimate is
+        // relative to its playback time position and has no exact byte-offset mapping here; feeding it as
+        // contiguous bytes after this cursor can put the SDK prefetch offset beyond its target window.
         stream.updateReadDemand(
             WorkshopVideoReadDemand(
                 position = position,
                 bufferedBytes = bufferedBytes,
                 kind = kind,
-                deliveredBytesPerSecond = feedback?.deliveredBytesPerSecond() ?: 0L,
+                deliveredBytesPerSecond = feedback.deliveredBytesPerSecond,
+                bitrateBitsPerSecond = feedback.bitrateBitsPerSecond,
+                diagnosticReadId = diagnosticReadId,
             ),
         )
         StreamTelemetry.data(
             stream,
             "demand",
-            mapOf("position" to position, "bytes" to bufferedBytes, "kind" to kind.name),
+            mapOf(
+                "position" to position,
+                "bytes" to bufferedBytes,
+                "kind" to kind.name,
+                "read_id" to diagnosticReadId,
+            ),
         )
     }
 
@@ -992,6 +1301,9 @@ internal class SteamChunkDataSource(
 /** Bounded structured telemetry: correlation IDs and numeric/enumerated fields only. */
 internal object StreamTelemetry {
     private val nextId = java.util.concurrent.atomic.AtomicLong(1L)
+    private val nextRead = java.util.concurrent.atomic.AtomicLong(1L)
+
+    fun nextReadId(): Long = nextRead.getAndIncrement()
     private val ids = java.util.WeakHashMap<WorkshopVideoStreamSession, Long>()
 
     fun data(stream: WorkshopVideoStreamSession, event: String, fields: Map<String, Any> = emptyMap()) =
@@ -1017,7 +1329,8 @@ internal object StreamTelemetry {
             }
         Log.d(
             STREAM_PLAYER_LOG_TAG,
-            "stream_id=$correlationId area=$area event=${event.take(MAX_FIELD_CHARS)}" +
+            "stream_id=$correlationId t_ms=${android.os.SystemClock.elapsedRealtime()} " +
+                "area=$area event=${event.take(MAX_FIELD_CHARS)}" +
                 if (safeFields.isEmpty()) "" else " $safeFields",
         )
     }
@@ -1046,7 +1359,9 @@ internal fun cdnProviderLabel(context: Context, provider: WorkshopVideoCdnProvid
 
 private const val STREAM_LOAD_RETRY_COUNT = 0
 private const val STREAM_PLAYER_LOG_TAG = "WallHubStreamPlayer"
-private const val STREAM_MIN_BUFFER_MS = 15_000
-private const val STREAM_MAX_BUFFER_MS = 30_000
-private const val STREAM_BUFFER_FOR_PLAYBACK_MS = 3_000
-private const val STREAM_BUFFER_AFTER_REBUFFER_MS = 15_000
+// Bound Media3's Java heap footprint while the SDK fills its rolling transport window.
+private const val STREAM_MIN_BUFFER_MS = 5_000
+private const val STREAM_MAX_BUFFER_MS = 12_000
+private const val STREAM_BUFFER_FOR_PLAYBACK_MS = 2_000
+private const val STREAM_BUFFER_AFTER_REBUFFER_MS = 5_000
+private const val PLAYER_BUFFER_SAMPLE_INTERVAL_MS = 1_000L

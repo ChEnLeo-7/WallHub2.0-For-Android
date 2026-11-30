@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -39,7 +40,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -82,6 +85,7 @@ internal fun SteamAccountCard(
     var guardCode by remember { mutableStateOf("") }
     var credentialLoginInProgress by remember { mutableStateOf(false) }
     var loginSubmissionPending by remember { mutableStateOf(false) }
+    val clipboard = LocalClipboardManager.current
     val isBusy =
         session.phase == SteamSessionPhase.SIGNING_IN ||
             session.phase == SteamSessionPhase.WAITING_FOR_DEVICE_CONFIRMATION ||
@@ -174,19 +178,41 @@ internal fun SteamAccountCard(
                         val failedSession =
                             session.phase == SteamSessionPhase.FAILED ||
                                 session.phase == SteamSessionPhase.EXPIRED
-                        if (failedSession) {
+                        val signInNotSaved = session.phase == SteamSessionPhase.SIGNED_IN && !session.hasStoredSession
+                        if (failedSession || signInNotSaved) {
+                            val messageContainer =
+                                if (failedSession) {
+                                    MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
+                                } else {
+                                    MaterialTheme.colorScheme.tertiaryContainer to MaterialTheme.colorScheme.onTertiaryContainer
+                                }
                             Surface(
-                                color = MaterialTheme.colorScheme.errorContainer,
-                                contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                                color = messageContainer.first,
+                                contentColor = messageContainer.second,
                                 shape = MaterialTheme.shapes.small,
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Text(
                                     text = displayedMessage.orEmpty(),
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    color = messageContainer.second,
                                     modifier = Modifier.padding(WallHubSpacing.sm),
-                                )
+                                 )
+                                 if (failedSession && session.failureDetail != null) {
+                                     TextButton(
+                                         onClick = {
+                                             val report = buildString {
+                                                 appendLine("WallHub Steam sign-in error")
+                                                 appendLine("kind=${session.failureKind?.name ?: "UNKNOWN"}")
+                                                 appendLine("message=${displayedMessage.orEmpty()}")
+                                                 appendLine("detail=${session.failureDetail}")
+                                             }
+                                             clipboard.setText(AnnotatedString(report))
+                                         },
+                                     ) {
+                                         Text(stringResource(R.string.backend_steam_error_details))
+                                     }
+                                 }
                             }
                         } else {
                             Text(

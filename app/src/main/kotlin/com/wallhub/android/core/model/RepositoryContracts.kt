@@ -238,7 +238,26 @@ data class WorkshopVideoReadDemand(
     val bufferedBytes: Long,
     val kind: WorkshopVideoReadKind,
     val deliveredBytesPerSecond: Long = 0L,
+    val bitrateBitsPerSecond: Long = 0L,
+    val diagnosticReadId: Long = 0L,
 )
+
+data class WorkshopVideoPlaybackFeedback(
+    val forwardBufferedBytes: Long = 0L,
+    val bitrateBitsPerSecond: Long = 0L,
+    val deliveredBytesPerSecond: Long = 0L,
+)
+
+/** Internal optional hook for correlating Media3 read IDs with SDK-backed foreground reads. */
+internal interface DiagnosticWorkshopVideoReadSession {
+    fun readAtBlocking(
+        position: Long,
+        destination: ByteArray,
+        destinationOffset: Int,
+        length: Int,
+        diagnosticReadId: Long,
+    ): Int
+}
 
 /** A seekable video stream backed by Steam Depot chunks instead of a completed download. */
 interface WorkshopVideoStreamSession : Closeable {
@@ -257,6 +276,18 @@ interface WorkshopVideoStreamSession : Closeable {
 
     /** Reports Media3's actual logical-file cursor to the bounded Depot prefetcher. */
     fun updateReadDemand(demand: WorkshopVideoReadDemand) = Unit
+
+    /** Latest bounded playback feedback used by the rolling prefetch planner. */
+    fun playbackFeedback(): WorkshopVideoPlaybackFeedback = WorkshopVideoPlaybackFeedback()
+
+    /** Publishes latest bounded playback feedback used by the rolling prefetch planner. */
+    fun updatePlaybackFeedback(feedback: WorkshopVideoPlaybackFeedback) = Unit
+
+    /** Cumulative bytes returned from this stream to the media player. */
+    fun deliveredBytesToPlayer(): Long = 0L
+
+    /** Records bytes returned by the media data source to the player. */
+    fun reportBytesDeliveredToPlayer(bytes: Int) = Unit
 
     /** Marks one transition into rebuffering for the next rolling-demand update. */
     fun reportPlaybackRebuffer() = Unit

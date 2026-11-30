@@ -2,7 +2,11 @@
 
 package com.wallhub.android
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -25,6 +29,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -51,6 +56,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.window.core.layout.WindowHeightSizeClass
@@ -130,6 +136,7 @@ fun FormalWallHubApp(
             DebugVideoCommandBus.consumeOpen(workshopId)
         }
         val context = LocalContext.current
+        val activity = context.findActivity()
         val windowSizeClass = currentWindowAdaptiveInfo().windowSizeClass
         val windowWidthSizeClass = windowSizeClass.windowWidthSizeClass
         val adaptiveLayout =
@@ -151,6 +158,31 @@ fun FormalWallHubApp(
         val currentTopLevelDestination =
             currentBackStackEntry?.destination?.topLevelDestinationOrNull(includeDownloads = downloadsAreTopLevel)
         val isTopLevelDestination = currentTopLevelDestination != null
+        val isHomeDestination = currentBackStackEntry?.destination?.hasRoute<HomeDestination>() == true
+        var showExitConfirmation by rememberSaveable { mutableStateOf(false) }
+        LaunchedEffect(isHomeDestination) {
+            if (!isHomeDestination) showExitConfirmation = false
+        }
+        BackHandler(enabled = isHomeDestination) {
+            showExitConfirmation = true
+        }
+        if (showExitConfirmation && isHomeDestination) {
+            AlertDialog(
+                onDismissRequest = { showExitConfirmation = false },
+                title = { Text(stringResource(R.string.app_exit_confirmation_title)) },
+                text = { Text(stringResource(R.string.app_exit_confirmation_message)) },
+                dismissButton = {
+                    TextButton(onClick = { showExitConfirmation = false }) {
+                        Text(stringResource(R.string.app_exit_confirmation_cancel))
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { activity?.finish() }) {
+                        Text(stringResource(R.string.app_exit_confirmation_confirm))
+                    }
+                },
+            )
+        }
         var homeScrollRequest by rememberSaveable { mutableIntStateOf(0) }
         var homeResetRequest by rememberSaveable { mutableIntStateOf(0) }
         var discoverRefreshRequest by rememberSaveable { mutableIntStateOf(0) }
@@ -244,6 +276,13 @@ fun FormalWallHubApp(
     }
 }
 }
+
+private tailrec fun Context.findActivity(): Activity? =
+    when (this) {
+        is Activity -> this
+        is ContextWrapper -> baseContext.findActivity()
+        else -> null
+    }
 
 internal fun nextDiscoverRefreshRequest(
     currentRequest: Int,

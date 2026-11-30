@@ -4,6 +4,8 @@ import java.io.EOFException
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
+import java.util.LinkedHashMap
+import kotlin.math.min
 
 /** The source declares a PKG/MPKG structure that cannot be represented or is internally inconsistent. */
 class PkgFormatException(
@@ -70,7 +72,6 @@ object PkgReader {
 
                 // Deliberately do not use count as ArrayList capacity: count is source-controlled.
                 val index = ArrayList<IndexedPkgEntry>()
-                val paths = HashSet<String>()
                 repeat(count) {
                     val encodedPathLength = readInt(input, "entry path length")
                     if (encodedPathLength !in 1..MAX_PATH_LENGTH) {
@@ -89,7 +90,6 @@ object PkgReader {
                         } catch (error: IllegalArgumentException) {
                             throw PkgFormatException("Invalid PKG entry path", error)
                         }
-                    if (!paths.add(path)) throw PkgFormatException("Duplicate PKG entry path: $path")
                     val offset = readUInt(input, "entry offset")
                     val length = readUInt(input, "entry length")
                     index += IndexedPkgEntry(path, offset, length)
@@ -107,16 +107,32 @@ object PkgReader {
                     }
                     index[entryIndex] = entry.copy(offset = absoluteOffset)
                 }
-                index
+                val entriesByPath = LinkedHashMap<String, IndexedPkgEntry>()
+                index.forEach { entry ->
+                    val previous = entriesByPath[entry.path]
+                    if (previous == null) {
+                        entriesByPath[entry.path] = entry
+                    } else if (
+                        previous.length != entry.length ||
+                        !payloadRangesEqual(input, previous.offset, entry.offset, entry.length)
+                    ) {
+                        throw PkgFormatException("Conflicting duplicate PKG entry path: ${entry.path}")
+                    }
+                }
+                val uniqueIndex = entriesByPath.values.toList()
+                // Workshop PKG files may intentionally reuse one complete payload range for multiple entries.
+                // Preserve rejection of partial or nested overlaps, which still indicate a corrupt index.
+                uniqueIndex
                     .sortedBy(IndexedPkgEntry::offset)
                     .zipWithNext()
                     .forEach { (previous, next) ->
                         val previousEnd = checkedAdd(previous.offset, previous.length, "PKG entry range")
-                        if (previousEnd > next.offset) {
+                        val exactSharedRange = previous.offset == next.offset && previous.length == next.length
+                        if (previousEnd > next.offset && !exactSharedRange) {
                             throw PkgFormatException("PKG entry ranges overlap: ${previous.path} and ${next.path}")
                         }
                     }
-                return PkgArchive(file, index)
+                return PkgArchive(file, uniqueIndex)
             }
         } catch (error: PkgFormatException) {
             throw error
@@ -127,6 +143,31 @@ object PkgReader {
         } catch (error: IOException) {
             throw PkgSourceException("Unable to read PKG source: $file", error)
         }
+    }
+
+    private fun payloadRangesEqual(
+        input: RandomAccessFile,
+        leftOffset: Long,
+        rightOffset: Long,
+        length: Long,
+    ): Boolean {
+        if (leftOffset == rightOffset) return true
+        val bufferSize = 64 * 1024
+        val left = ByteArray(bufferSize)
+        val right = ByteArray(bufferSize)
+        var remaining = length
+        while (remaining > 0L) {
+            val chunk = min(remaining, bufferSize.toLong()).toInt()
+            input.seek(leftOffset + (length - remaining))
+            input.readFully(left, 0, chunk)
+            input.seek(rightOffset + (length - remaining))
+            input.readFully(right, 0, chunk)
+            for (index in 0 until chunk) {
+                if (left[index] != right[index]) return false
+            }
+            remaining -= chunk
+        }
+        return true
     }
 
     private fun readLengthString(
