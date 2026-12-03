@@ -52,6 +52,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
+import com.wallhub.android.data.workshop.WorkshopCommentsUnavailableException
 import javax.inject.Inject
 
 @HiltViewModel
