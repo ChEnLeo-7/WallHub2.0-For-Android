@@ -41,6 +41,9 @@ source_version_dir="$repo_dir/target/build/android-aar/maven/io/steamcontent/sdk
   exit 1
 }
 
+# A clean checkout has no sc-sdk-maven directory at all: the staging tree is gitignored, and the lock is the
+# only tracked thing that points at it. Create the parent before asking mktemp for a template inside it.
+mkdir -p "$root_dir/sc-sdk-maven"
 staging_root="$(mktemp -d "$root_dir/sc-sdk-maven/.repository.XXXXXX")"
 cleanup_staging() {
   rm -rf "$staging_root"
