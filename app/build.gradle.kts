@@ -1,8 +1,8 @@
 import org.gradle.api.tasks.testing.logging.TestExceptionFormat
 import java.security.KeyStore
-import java.util.Properties
 import java.security.MessageDigest
 import java.security.cert.X509Certificate
+import java.util.Properties
 
 plugins {
     id("wallhub.android.application")
@@ -100,7 +100,11 @@ if (hasReleaseSigning) {
 // 0.10.00. Every release APK must use a version that has not produced one before (config/apk-versions.txt).
 val releaseVersionProperties =
     Properties().apply {
-        rootProject.layout.projectDirectory.file("version.properties").asFile.inputStream().use { load(it) }
+        rootProject.layout.projectDirectory
+            .file("version.properties")
+            .asFile
+            .inputStream()
+            .use { load(it) }
     }
 val releaseMajor = releaseVersionProperties.getProperty("major").trim().toInt()
 val releaseMinor = releaseVersionProperties.getProperty("minor").trim().toInt()
@@ -110,16 +114,20 @@ val releaseVersionName = "$releaseMajor.$releaseMinor.${releasePatch.toString().
 val releaseVersionCode = releaseMajor * 10000 + releaseMinor * 100 + releasePatch
 val releaseCommit =
     providers
-        .exec { commandLine("git", "rev-parse", "--short=12", "HEAD"); workingDir = rootDir }
-        .standardOutput
+        .exec {
+            commandLine("git", "rev-parse", "--short=12", "HEAD")
+            workingDir = rootDir
+        }.standardOutput
         .asText
         .map { it.trim() }
         .orNull
         ?: "unknown"
 val releaseTreeDirty =
     providers
-        .exec { commandLine("git", "status", "--porcelain"); workingDir = rootDir }
-        .standardOutput
+        .exec {
+            commandLine("git", "status", "--porcelain")
+            workingDir = rootDir
+        }.standardOutput
         .asText
         .map { it.isNotBlank() }
         .orNull
