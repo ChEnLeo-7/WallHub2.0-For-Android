@@ -181,7 +181,7 @@ class LegacyCompleteSteamContentSdkVideoStreamSessionTest {
 
             val stream = repository.open(7L)
             try {
-                assertEquals(32L * 1024L * 1024L, sdkSession.requestedCacheCapacityBytes)
+                assertEquals(64L * 1024L * 1024L, sdkSession.requestedCacheCapacityBytes)
             } finally {
                 stream.close()
                 root.deleteRecursively()
