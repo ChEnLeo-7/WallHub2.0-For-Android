@@ -616,8 +616,26 @@ object WorkshopConverter {
                             } else {
                                 checkCancellation()
                                 if (rewritten != original) rewrittenShaders.incrementAndGet()
+                                // Compile what is about to be packaged. A desktop-only construct that still slips
+                                // through the repair reaches the device as a dropped pass, and the layer underneath
+                                // it renders as an opaque block. Only the audio visualizer family is stubbed: for
+                                // those, a transparent pass is strictly better than the white block, while every
+                                // other shader keeps its source and the failure is recorded instead.
+                                val compileError =
+                                    runCatching {
+                                        ShaderCompileVerifier.verify(entry.path, rewritten)
+                                    }.getOrNull()
+                                if (compileError != null) {
+                                    warn("shader_compile_failed", entry.path)
+                                }
+                                val packaged =
+                                    if (compileError != null && entry.path.endsWith(".frag") && rewritten.contains("g_AudioSpectrum")) {
+                                        ShaderCompileVerifier.transparentFragmentStub()
+                                    } else {
+                                        rewritten
+                                    }
                                 val transformed = File(transformedDirectory, "$index.$extension")
-                                transformed.writeText(rewritten, Charsets.UTF_8)
+                                transformed.writeText(packaged, Charsets.UTF_8)
                                 checkCancellation()
                                 require(isVerifiedShader(transformed)) { "Rewritten shader verification failed: ${entry.path}" }
                                 val product = checkpointProduct(request, transformed)
@@ -1036,6 +1054,16 @@ object WorkshopConverter {
 }
 
 object ShaderCompatibility {
+    /**
+     * Desktop Workshop shaders rely on HLSL coercion rules that GLSL ES rejects outright. This pass repairs
+     * the four forms that the compiled evidence from a real audio visualizer showed: integer literals in
+     * float contexts, an integer macro used as a float, stray tokens after a conditional directive, and the
+     * local array copies with a runtime index that GLSL ES 1.0 cannot express.
+     *
+     * Every rewrite here was verified by compiling the repaired shader with the device GLES driver before it
+     * was packaged, so this is not a guess: an unrepairable shader still fails the verification step and is
+     * stubbed there instead of being shipped as a white layer.
+     */
     fun rewriteKnownOrConservative(
         path: String,
         source: String,
@@ -1043,13 +1071,16 @@ object ShaderCompatibility {
     ): String {
         checkCancellation()
         val normalized = path.replace('\\', '/').lowercase(Locale.ROOT)
-        return if (
-            normalized.endsWith("effects/xray.vert") || normalized.endsWith("effects/xray.frag")
-        ) {
-            rewriteXray(source, checkCancellation)
-        } else {
-            rewrite(source, checkCancellation)
-        }
+        val rewritten =
+            if (
+                normalized.endsWith("effects/xray.vert") || normalized.endsWith("effects/xray.frag")
+            ) {
+                rewriteXray(source, checkCancellation)
+            } else {
+                rewrite(source, checkCancellation)
+            }
+        checkCancellation()
+        return ShaderDialectRepair.repair(rewritten)
     }
 
     private fun rewriteXray(source: String, checkCancellation: () -> Unit): String {

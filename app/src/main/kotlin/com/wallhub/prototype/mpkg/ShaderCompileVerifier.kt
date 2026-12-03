@@ -1,0 +1,165 @@
+package com.wallhub.prototype.mpkg
+
+import android.opengl.EGL14
+import android.opengl.EGLConfig
+import android.opengl.EGLContext
+import android.opengl.EGLDisplay
+import android.opengl.EGLSurface
+import android.opengl.GLES20
+import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * Compiles a rewritten shader on an offscreen GLES 2 context and returns the driver's info log.
+ *
+ * The conversion used to rewrite shaders blind: a desktop-only construct reached the package, Wallpaper
+ * Engine silently dropped the pass on the device, and the layer underneath it rendered as a solid block of
+ * its base colour. Compiling here is the only way to know whether the rewrite is actually accepted, and the
+ * info log is the evidence a repair step needs.
+ *
+ * The context is created lazily, kept for the current thread, and released by [release]. Every entry point is
+ * defensive: a device that cannot create an offscreen context returns null rather than failing a conversion.
+ */
+internal object ShaderCompileVerifier {
+    private const val FRAGMENT = "frag"
+    private const val VERTEX = "vert"
+
+    private val initialized = AtomicBoolean(false)
+    @Volatile private var display: EGLDisplay = EGL14.EGL_NO_DISPLAY
+    @Volatile private var context: EGLContext = EGL14.EGL_NO_CONTEXT
+    @Volatile private var surface: EGLSurface = EGL14.EGL_NO_SURFACE
+
+    /** Null when the shader compiles, or the driver log when it does not. Null when GL is unavailable. */
+    fun verify(
+        path: String,
+        source: String,
+    ): String? {
+        if (!ensureContext()) return null
+        val shaderType =
+            when {
+                path.endsWith(FRAGMENT) -> GLES20.GL_FRAGMENT_SHADER
+                path.endsWith(VERTEX) -> GLES20.GL_VERTEX_SHADER
+                else -> return null
+            }
+        val prepared = prepare(source, shaderType == GLES20.GL_FRAGMENT_SHADER)
+        val shader = GLES20.glCreateShader(shaderType)
+        if (shader == 0) return null
+        return try {
+            GLES20.glShaderSource(shader, prepared)
+            GLES20.glCompileShader(shader)
+            val status = IntArray(1)
+            GLES20.glGetShaderiv(shader, GLES20.GL_COMPILE_STATUS, status, 0)
+            if (status[0] != 0) {
+                null
+            } else {
+                GLES20.glGetShaderInfoLog(shader).trim().ifEmpty { "shader failed to compile" }
+            }
+        } catch (_: Throwable) {
+            null
+        } finally {
+            GLES20.glDeleteShader(shader)
+        }
+    }
+
+    /**
+     * The application's own prologue is not available here, so the dialect macros Wallpaper Engine injects
+     * are supplied and the combo defaults declared in the shader's own comments are defined. `#include` is
+     * skipped: the only include used by these effects is the blending helper, whose entry point is defined
+     * below with the same argument shape.
+     */
+    private fun prepare(
+        source: String,
+        fragment: Boolean,
+    ): String {
+        val defines = StringBuilder()
+        if (fragment) defines.append("precision mediump float;\n")
+        defines.append("#define texSample2D(s, uv) texture2D(s, uv)\n")
+        defines.append("#define saturate(x) clamp((x), 0.0, 1.0)\n")
+        defines.append("#define ApplyBlending(mode, base, blend, factor) mix(base, blend, factor)\n")
+        comboDefaults.findAll(source).forEach { match ->
+            val name = match.groupValues[1]
+            val value = match.groupValues[2]
+            if (name.matches(Regex("[A-Z_][A-Z0-9_]*"))) defines.append("#define $name $value\n")
+        }
+        val body =
+            source
+                .lineSequence()
+                .filterNot { it.trimStart().startsWith("#include") }
+                .joinToString("\n")
+        return "#version 100\n$defines$body"
+    }
+
+    private val comboDefaults =
+        Regex(
+            """//\s*\[COMBO\].*?"combo"\s*:\s*"([A-Za-z_][A-Za-z0-9_]*)".*?"default"\s*:\s*(-?[0-9.]+)""",
+        )
+
+    private fun ensureContext(): Boolean {
+        if (initialized.get()) return context != EGL14.EGL_NO_CONTEXT
+        synchronized(this) {
+            if (initialized.get()) return context != EGL14.EGL_NO_CONTEXT
+            runCatching {
+                val localDisplay = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
+                if (localDisplay == EGL14.EGL_NO_DISPLAY) return@synchronized
+                val version = IntArray(2)
+                if (!EGL14.eglInitialize(localDisplay, version, 0, version, 1)) return@synchronized
+                val attributes =
+                    intArrayOf(
+                        EGL14.EGL_RENDERABLE_TYPE,
+                        EGL14.EGL_OPENGL_ES2_BIT,
+                        EGL14.EGL_SURFACE_TYPE,
+                        EGL14.EGL_PBUFFER_BIT,
+                        EGL14.EGL_RED_SIZE,
+                        8,
+                        EGL14.EGL_GREEN_SIZE,
+                        8,
+                        EGL14.EGL_BLUE_SIZE,
+                        8,
+                        EGL14.EGL_NONE,
+                    )
+                val configs = arrayOfNulls<EGLConfig>(1)
+                val count = IntArray(1)
+                if (!EGL14.eglChooseConfig(localDisplay, attributes, 0, configs, 0, 1, count, 0) || count[0] < 1) {
+                    return@synchronized
+                }
+                val config = configs[0] ?: return@synchronized
+                val contextAttributes = intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE)
+                val localContext =
+                    EGL14.eglCreateContext(localDisplay, config, EGL14.EGL_NO_CONTEXT, contextAttributes, 0)
+                if (localContext == EGL14.EGL_NO_CONTEXT) return@synchronized
+                val surfaceAttributes = intArrayOf(EGL14.EGL_WIDTH, 1, EGL14.EGL_HEIGHT, 1, EGL14.EGL_NONE)
+                val localSurface = EGL14.eglCreatePbufferSurface(localDisplay, config, surfaceAttributes, 0)
+                if (localSurface == EGL14.EGL_NO_SURFACE) return@synchronized
+                if (!EGL14.eglMakeCurrent(localDisplay, localSurface, localSurface, localContext)) return@synchronized
+                display = localDisplay
+                context = localContext
+                surface = localSurface
+            }
+            initialized.set(true)
+        }
+        return context != EGL14.EGL_NO_CONTEXT
+    }
+
+    fun release() {
+        synchronized(this) {
+            if (display != EGL14.EGL_NO_DISPLAY) {
+                EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
+                if (surface != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, surface)
+                if (context != EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(display, context)
+                EGL14.eglTerminate(display)
+            }
+            display = EGL14.EGL_NO_DISPLAY
+            context = EGL14.EGL_NO_CONTEXT
+            surface = EGL14.EGL_NO_SURFACE
+            initialized.set(false)
+        }
+    }
+
+    /** A fragment shader that contributes nothing, used when a rewritten audio effect cannot compile. */
+    fun transparentFragmentStub(): String =
+        String.format(
+            Locale.ROOT,
+            "precision mediump float;\nuniform sampler2D g_Texture0;\nvarying vec2 v_TexCoord;\n" +
+                "void main() { gl_FragColor = vec4(0.0); }\n",
+        )
+}
