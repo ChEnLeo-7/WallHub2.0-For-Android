@@ -719,8 +719,7 @@
     <string name='detail_comments'>Comments</string>
     <string name='detail_comments_count'>Comments (%1$d)</string>
     <string name='detail_comments_load_failed'>Could not load Steam comments</string>
-    <string name='detail_comments_private_profile'>This author has a private Steam profile, so comments are unavailable</string>
-    <string name='detail_comments_unavailable'>Steam refused the comments for this item</string>
+    <string name='detail_comments_unavailable'>Steam did not provide this item comments to a signed-out request</string>
     <string name='detail_conversion_failed'>Could not convert the existing staging files</string>
     <string name='detail_conversion_started'>Started converting and exporting the existing staging files</string>
     <string name='detail_copy_title'>Copy title</string>

@@ -700,8 +700,7 @@
     <string name='detail_comments'>评论</string>
     <string name='detail_comments_count'>评论 (%1$d)</string>
     <string name='detail_comments_load_failed'>无法读取 Steam 评论</string>
-    <string name='detail_comments_private_profile'>该作者已将 Steam 个人资料设为私密，无法读取评论</string>
-    <string name='detail_comments_unavailable'>Steam 拒绝提供该项目评论</string>
+    <string name='detail_comments_unavailable'>Steam 未向未登录请求提供该项目的评论</string>
     <string name='detail_conversion_failed'>无法转换已有暂存文件</string>
     <string name='detail_conversion_started'>已开始转换并导出已有暂存文件</string>
     <string name='detail_copy_title'>复制标题</string>
