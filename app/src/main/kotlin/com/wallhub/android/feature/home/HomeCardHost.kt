@@ -7,7 +7,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.wallhub.android.core.designsystem.WallHubSpacing
-import com.wallhub.android.core.model.HomeCardAction
 import com.wallhub.android.core.model.WorkshopSummary
 
 /** Holds the visible quick-sheet target and the data the sheet needs from the grid. */
@@ -59,14 +58,12 @@ internal data class HomeCardHostContent(
     val layoutKey: HomeCardLayoutKey,
     val metrics: HomeCardMetrics,
     val coverSizePx: Int,
-    val action: HomeCardAction,
     val onOpenDetail: (Long) -> Unit,
-    val onPrimaryAction: (WorkshopSummary) -> Unit,
-    val onDownload: (WorkshopSummary) -> Unit,
     val onSearchAuthor: (String) -> Unit,
     val onCopyText: (String, Int) -> Unit,
     val onOpenSteam: (Long) -> Unit,
     val onAuthorNameRequested: (WorkshopSummary) -> Unit,
+    val onSetSubscribed: (WorkshopSummary, Boolean) -> Unit,
 )
 
 internal fun homeCardMetrics(

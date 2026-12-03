@@ -8,9 +8,9 @@
     <a href="https://github.com/ChEnLeo-7/WallHub2.0-For-Android/issues">反馈问题</a>
   </p>
   <p>
-    <a href="https://github.com/ChEnLeo-7/WallHub2.0-For-Android/actions/workflows/verify.yml"><img src="https://github.com/ChEnLeo-7/WallHub2.0-For-Android/actions/workflows/verify.yml/badge.svg?branch=main" alt="Android CI"></a>
+    <a href="https://github.com/ChEnLeo-7/WallHub2.0-For-Android/stargazers"><img src="https://img.shields.io/github/stars/ChEnLeo-7/WallHub2.0-For-Android?style=flat-square&amp;label=%E2%AD%90%20Stars" alt="⭐ GitHub Stars"></a>
     <a href="https://github.com/ChEnLeo-7/WallHub2.0-For-Android/releases/latest"><img src="https://img.shields.io/github/v/release/ChEnLeo-7/WallHub2.0-For-Android?display_name=tag&style=flat-square" alt="Latest release"></a>
-    <a href="LICENSE"><img src="https://img.shields.io/github/license/ChEnLeo-7/WallHub2.0-For-Android?style=flat-square" alt="License"></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-blue?style=flat-square" alt="License: AGPL-3.0-only"></a>
   </p>
 </div>
 
@@ -105,16 +105,34 @@ Android 只允许使用相同签名证书的 APK 覆盖安装。若签名不一�
 
 </details>
 
-## 🙏 致谢
+## 🙏 致谢和灵感来源
 
-WallHub 使用 [Jetpack Compose](https://developer.android.com/compose)、[Material 3](https://m3.material.io/)、[AndroidX Media3](https://developer.android.com/media/media3)、[Room](https://developer.android.com/training/data-storage/room) 和 [WorkManager](https://developer.android.com/topic/libraries/architecture/workmanager) 等开源项目。感谢相关项目的维护者与贡献者。
+感谢以下项目及其维护者。它们为 WallHub 的 Steam 网络交互、创意工坊内容处理、Android 组件和 Material 3 界面提供了实现参考或基础组件。
+
+| 项目 | 说明 |
+| :--- | :--- |
+| [SteamKit](https://github.com/SteamRE/SteamKit) | Steam 网络协议与服务交互的参考实现。 |
+| [DepotDownloader](https://github.com/SteamRE/DepotDownloader) | Steam depot 清单与内容下载流程的参考。 |
+| [kSteam](https://github.com/iTaysonLab/kSteam) | Kotlin Steam 客户端、认证流程与异步架构的参考。 |
+| [SteamHelper-rs](https://github.com/saskenuba/SteamHelper-rs) | Rust Steam 网络、协议类型与 API 封装的参考。 |
+| [material-3-skill](https://github.com/hamen/material-3-skill) | Material 3 与 Jetpack Compose 组件实现的设计参考。 |
+| [platform_uwu-sdk](https://github.com/uwuAOSP/platform_uwu-sdk) | WallHub 使用的 Android Compose UI 组件库。 |
+| [Material Design 3](https://m3.material.io/) | Google 官方 Material Design 3 设计规范与组件指南。 |
 
 ## ⚖️ 免责声明
 
-WallHub 不提供或托管创意工坊内容。作品版权、授权和使用限制归作者或其他权利人所有。请遵守平台规则和所在地法律，勿未经授权分发作品。软件按 [MIT License](LICENSE)“现状”提供，使用者应自行承担使用风险。
+WallHub 不提供或托管创意工坊内容。作品版权、授权和使用限制归作者或其他权利人所有。请遵守平台规则和所在地法律，勿未经授权分发作品。软件按 [GNU Affero 通用公共许可证第 3 版（AGPL-3.0-only）](LICENSE)“现状”提供。修改并分发本软件，或向用户提供基于本软件修改版本的网络服务时，须遵守该许可证，包括相应源码提供义务。使用者应自行承担使用风险。
 
 ---
 
 **WallHub 对你有帮助？欢迎留下 Star 或反馈问题。**
 
 [Star 项目](https://github.com/ChEnLeo-7/WallHub2.0-For-Android/stargazers) · [反馈问题](https://github.com/ChEnLeo-7/WallHub2.0-For-Android/issues) · [下载最新版](https://github.com/ChEnLeo-7/WallHub2.0-For-Android/releases/latest)
+
+## ⭐ Star 历史
+
+[![Star History Chart](https://api.star-history.com/svg?repos=ChEnLeo-7/WallHub2.0-For-Android&type=Date)](https://star-history.com/#ChEnLeo-7/WallHub2.0-For-Android&Date)
+
+## 💜 支持 WallHub
+
+如果 WallHub 对你有帮助，欢迎通过[爱发电自愿支持项目](https://ifdian.net/a/wallhub)。这是项目唯一的捐赠入口；捐赠不会影响软件功能，也不代表购买特定功能或保证更新进度。

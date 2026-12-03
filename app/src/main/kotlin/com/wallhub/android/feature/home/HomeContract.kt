@@ -242,6 +242,11 @@ sealed interface HomeAction {
         val clickAtElapsedRealtimeMs: Long = SystemClock.elapsedRealtime(),
     ) : HomeAction
 
+    data class SetSubscribed(
+        val item: WorkshopSummary,
+        val subscribed: Boolean,
+    ) : HomeAction
+
     data class LegacyStoragePermissionResult(
         val request: RequestDownload,
         val granted: Boolean,

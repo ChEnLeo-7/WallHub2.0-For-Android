@@ -3,9 +3,9 @@ package com.wallhub.android.data.downloads
 import android.content.Context
 import android.util.Log
 import com.wallhub.android.core.model.SettingsRepository
+import com.wallhub.android.core.model.DiagnosticWorkshopVideoReadSession
 import com.wallhub.android.core.model.normalizedStreamCacheLimitMb
 import com.wallhub.android.core.model.WorkshopVideoOpenRequest
-import com.wallhub.android.core.model.DiagnosticWorkshopVideoReadSession
 import java.security.MessageDigest
 import com.wallhub.android.core.model.WorkshopVideoStreamRepository
 import com.wallhub.android.core.model.WorkshopVideoStreamSession
@@ -347,6 +347,6 @@ private fun streamCacheNamespace(
         .joinToString("") { byte -> "%02x".format(byte) }
 }
 
-// Keep headroom beyond the 64 MiB planner window for chunk-rounded boundaries and in-flight reservations.
-private const val SDK_STREAM_MEMORY_CACHE_BYTES = 96L * 1024L * 1024L
+// A fixed per-stream ceiling keeps decoded playback memory bounded independently of the disk-cache setting.
+private const val SDK_STREAM_MEMORY_CACHE_BYTES = 32L * 1024L * 1024L
 private const val BYTES_PER_MB = 1024L * 1024L

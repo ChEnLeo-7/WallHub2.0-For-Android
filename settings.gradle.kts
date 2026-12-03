@@ -33,17 +33,13 @@ val sdkRepo =
             rootDir.resolve("../../Steam Content SDK"),
             rootDir.resolve("../../Steam Content SDK/Steam Content SDK-repo"),
             rootDir.resolve("../sdk-source"),
+            rootDir.resolve("steam-content-sdk"),
         ).firstOrNull { it.resolve(".git").exists() }
-val sdkCommitFile = rootDir.resolve("config/steam-content-sdk.commit")
 val provenanceArgs =
-    when {
-        sdkRepo != null -> listOf("--sdk-repo", sdkRepo.absolutePath)
-        sdkCommitFile.isFile -> listOf("--sdk-commit-file", sdkCommitFile.absolutePath)
-        else ->
-            error(
-                "Steam Content SDK checkout/provenance not found; set WALLHUB_STEAM_CONTENT_SDK_REPO",
-            )
-    }
+    sdkRepo?.let { listOf("--sdk-repo", it.absolutePath) }
+        ?: error(
+            "Steam Content SDK checkout not found; set WALLHUB_STEAM_CONTENT_SDK_REPO",
+        )
 val verification =
     ProcessBuilder(
         listOf(

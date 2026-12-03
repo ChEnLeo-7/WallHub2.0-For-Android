@@ -1,14 +1,14 @@
 {
-  "aarSha256": "9e2307bb42e07f6f7c1eda0189f7d89efba0eddd7fc962278d2ac19806d3db62",
-  "coordinate": "io.steamcontent.sdk:sc-content-android-preview:0.1.169-playback97",
+  "aarSha256": "5c4b5228fc9dac92b3df0aab76d17d7d142783900be0aa1f773739ae4596eb9e",
+  "coordinate": "io.steamcontent.sdk:sc-content-android-preview:0.1.177-legacycomplete",
   "nativeLibraries": {
-    "arm64-v8a/libsc_content_ffi.so": "6f75e59726ad152aea813893e631ab64b979306276bf401ac3f619118db701dd",
+    "arm64-v8a/libsc_content_ffi.so": "ddf5b94ffb3f77b6283e64138a194f690f5ac0f43d0c51a3cd12c17d8a1ebcc6",
     "arm64-v8a/libsc_content_jni.so": "8033555cbc4131636e4bfec46810be42e90d56d7fb75ce70bb59f5404b71d523"
   },
-  "pomSha256": "6011ec6294a0e9ffb61a43399173db606ca65fe59b57630e3c245f487a8f7576",
+  "pomSha256": "e91249c3274220b0e0374f05291c8634910ce45c11c8b9ed1527dd9bca55ea9b",
   "schemaVersion": 2,
   "sdkSource": {
-    "commit": "3e8e9a05ed783edbde5b7f17127bbde0721019f6",
+    "commit": "c27dc91275de0515936f6bdbec1b07dafd1fae11",
     "state": "clean"
   }
 }

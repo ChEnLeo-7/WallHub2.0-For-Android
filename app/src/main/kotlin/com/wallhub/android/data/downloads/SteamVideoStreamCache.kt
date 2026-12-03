@@ -106,23 +106,6 @@ internal class SteamVideoStreamCache(
         state.evictionObservers.remove(ownerId)
     }
 
-    /**
-     * Reports whether a verified page is already on disk, without reading its bytes.
-     *
-     * The demand planner asks this before a seek or a reload so a window this process already holds is
-     * not fetched again. Only the marker and the file length are checked: a page whose marker was lost
-     * still reads as a miss, exactly like [readPageSliceInto] would report it.
-     */
-    suspend fun hasVerifiedPage(
-        pageOffset: Long,
-        pageLength: Int,
-    ): Boolean {
-        ensureCacheReady()
-        val file = chunkFile(pageOffset)
-        val verification = readVerificationMarker(file) ?: return false
-        return verification.length == pageLength && file.isFile && file.length() == pageLength.toLong()
-    }
-
     suspend fun readPageSliceInto(
         pageOffset: Long,
         pageLength: Int,

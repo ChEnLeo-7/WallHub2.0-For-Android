@@ -10,6 +10,9 @@ local.properties
 hs_err_pid*.log
 replay_pid*.log
 
+# Locally staged SDK Maven artifacts are reproducible build outputs, not source
+/sc-sdk-maven/repository/
+
 # Local archives, recordings and source snapshots
 /archive/
 /local-artifacts/

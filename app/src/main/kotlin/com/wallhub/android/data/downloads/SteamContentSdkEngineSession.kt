@@ -165,7 +165,8 @@ private class SteamContentSdkEngineRangeStream(
                 foregroundDecodeMicros = value.foregroundDecodeMicros,
                 cancelledRequests = value.cancelledRequests,
                 cancelledBytes = value.cancelledBytes,
-                foregroundReused = value.foregroundReused,
+                // The historical SDK has no foreground-reuse counter.
+                foregroundReused = 0L,
             )
         }
 

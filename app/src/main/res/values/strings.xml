@@ -369,6 +369,8 @@
     <string name='settings_about_qq_group_description'>%1$s · Open the group invitation</string>
     <string name='settings_error_open_qq_group'>No app can open the QQ group invitation</string>
     <string name='settings_about_github_repository'>GitHub repository</string>
+    <string name='settings_about_license'>License</string>
+    <string name='settings_about_license_description'>AGPL-3.0-only · Copyright CHENLEO_7 · No warranty · You may redistribute under this license</string>
     <string name='settings_error_open_github_repository'>Unable to open the GitHub repository</string>
     <string name='settings_about_latest_version'>Latest %1$s · %2$s · %3$s</string>
     <string name='settings_about_current_version'>Current %1$s</string>
@@ -625,6 +627,8 @@
     <string name='home_added_to_download_queue'>Added to download queue: %1$s</string>
     <string name='download_already_active'>Download already active: %1$s</string>
     <string name='home_unable_to_queue_download'>Unable to add to the download queue</string>
+    <string name='home_subscribe_sign_in_required'>Sign in to Steam to subscribe</string>
+    <string name='home_subscribe_failed'>Unable to update the subscription</string>
     <string name='home_steam_ip_prewarm_failed'>Steam IP prewarm failed. Check your network and retry.</string>
     <string name='home_unable_to_load_workshop'>Unable to load Steam Workshop. Try again later.</string>
     <string name='home_reset'>Reset</string>

@@ -13,12 +13,15 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.wallhub.android.R
 import com.wallhub.android.core.designsystem.localizedTitle
+import com.wallhub.android.core.model.AccountWorkshopRepository
 import com.wallhub.android.core.model.DownloadEnqueueResult
 import com.wallhub.android.core.model.WorkshopDownloads
 import com.wallhub.android.core.model.toQuickDownloadRequest
 import com.wallhub.android.core.model.HomePaginationMode
 import com.wallhub.android.core.model.SettingsRepository
 import com.wallhub.android.core.model.SteamAccessRepository
+import com.wallhub.android.core.model.SteamSessionPhase
+import com.wallhub.android.core.model.SteamSessionRepository
 import com.wallhub.android.core.model.WorkshopAuthorPlaceholder
 import com.wallhub.android.core.model.WorkshopBrowseQuery
 import com.wallhub.android.core.model.workshopDetailTagSearch
@@ -54,6 +57,8 @@ class HomeViewModel
     constructor(
         @ApplicationContext private val applicationContext: Context,
         private val workshopRepository: WorkshopRepository,
+        private val accountWorkshopRepository: AccountWorkshopRepository,
+        private val steamSessionRepository: SteamSessionRepository,
         private val settingsRepository: SettingsRepository,
         private val steamAccessRepository: SteamAccessRepository,
         private val downloadTaskRepository: WorkshopDownloads,
@@ -72,6 +77,7 @@ class HomeViewModel
         private var unsubmittedQuery: String? = null
         private val authorNameRequests = mutableSetOf<Long>()
         private val authorNameJobs = mutableMapOf<Long, Job>()
+        private val subscriptionMutations = mutableSetOf<Long>()
         private val effectChannel = Channel<HomeEffect>(capacity = Channel.BUFFERED)
 
         val uiState: StateFlow<HomeUiState> = mutableState.asStateFlow()
@@ -151,6 +157,7 @@ class HomeViewModel
                     }
                 }
                 is HomeAction.RequestAuthorDisplayName -> requestAuthorDisplayName(action.item)
+                is HomeAction.SetSubscribed -> setSubscribed(action.item, action.subscribed)
                 else -> Unit
             }
         }
@@ -394,6 +401,58 @@ class HomeViewModel
             }
         }
 
+        private fun setSubscribed(
+            item: WorkshopSummary,
+            subscribed: Boolean,
+        ) {
+            if (!subscriptionMutations.add(item.id)) return
+            val session = steamSessionRepository.session.value
+            val accountName = session.accountName
+            if (session.phase != SteamSessionPhase.SIGNED_IN || !session.isConnected || accountName == null) {
+                subscriptionMutations -= item.id
+                emitEffect(HomeEffect.ShowMessage(R.string.home_subscribe_sign_in_required))
+                return
+            }
+            viewModelScope.launch {
+                try {
+                    val interaction =
+                        accountWorkshopRepository.setSubscribedForCurrentAccount(
+                            expectedAccountName = accountName,
+                            workshopId = item.id,
+                            subscribed = subscribed,
+                            summary = item,
+                        )
+                    val state = mutableState.value
+                    if (state.items.any { it.id == item.id }) {
+                        mutableState.value =
+                            state.copy(
+                                items =
+                                    state.items.map { current ->
+                                        if (current.id == item.id) {
+                                            current.copy(subscriptionState = interaction.subscriptionState)
+                                        } else {
+                                            current
+                                        }
+                                    },
+                            )
+                    }
+                    effectChannel.send(
+                        HomeEffect.ShowMessage(
+                            if (subscribed) R.string.detail_subscribe_submitted else R.string.detail_unsubscribe_submitted,
+                        ),
+                    )
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Throwable) {
+                    // The card still reports failure, but the cause must stay available for a bug report.
+                    Log.w(HOME_LOG_TAG, "home subscribe failed item=${item.id}", error)
+                    effectChannel.send(HomeEffect.ShowMessage(R.string.home_subscribe_failed))
+                } finally {
+                    subscriptionMutations -= item.id
+                }
+            }
+        }
+
         private fun loadPage(
             page: Int,
             append: Boolean,
@@ -542,6 +601,7 @@ internal fun HomeAction.immediateEffect(): HomeEffect? =
         is HomeAction.CopyText -> HomeEffect.CopyText(text, messageRes)
         is HomeAction.OpenSteam -> HomeEffect.OpenSteam(workshopId)
         is HomeAction.LegacyStoragePermissionResult -> null
+        is HomeAction.SetSubscribed -> null
         is HomeAction.QueryChanged,
         HomeAction.SubmitSearch,
         HomeAction.RestoreUnsubmittedQuery,

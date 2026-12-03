@@ -34,28 +34,22 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
 import com.wallhub.android.R
+import com.wallhub.android.core.designsystem.WallHubCoverImage
 import com.wallhub.android.core.designsystem.WallHubSpacing
 import com.wallhub.android.core.designsystem.localizedTitle
 import com.wallhub.android.core.designsystem.wallHubStyle
@@ -133,7 +127,7 @@ internal fun HomeWorkshopCard(
             )
         } else {
             Box {
-            HomeCoverImage(
+            WallHubCoverImage(
                 model = homeWorkshopCoverRequest(context, item.previewUrl.orEmpty(), coverSizePx),
                 contentDescription = title,
                 modifier = Modifier.fillMaxWidth().aspectRatio(1f),
@@ -255,7 +249,7 @@ private fun HomeListCardContent(
             modifier = Modifier.fillMaxSize(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            HomeCoverImage(
+            WallHubCoverImage(
                 model = homeWorkshopCoverRequest(context, item.previewUrl.orEmpty(), coverSizePx),
                 contentDescription = title,
                 modifier = Modifier.size(96.dp),
@@ -331,31 +325,6 @@ private fun HomeListCardContent(
             }
         }
     }
-}
-
-private const val HOME_COVER_FADE_MILLIS = 240
-
-@Composable
-private fun HomeCoverImage(
-    model: Any?,
-    contentDescription: String?,
-    modifier: Modifier = Modifier,
-) {
-    var revealed by remember(model) { mutableStateOf(false) }
-    val coverAlpha by
-        animateFloatAsState(
-            targetValue = if (revealed) 1f else 0f,
-            animationSpec = tween(durationMillis = HOME_COVER_FADE_MILLIS),
-            label = "HomeCoverFade",
-        )
-    AsyncImage(
-        model = model,
-        contentDescription = contentDescription,
-        contentScale = ContentScale.Crop,
-        onSuccess = { revealed = true },
-        onError = { revealed = true },
-        modifier = modifier.graphicsLayer { alpha = coverAlpha },
-    )
 }
 
 @Composable

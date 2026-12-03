@@ -87,7 +87,6 @@ import com.wallhub.android.core.designsystem.WallHubEmptyState
 import com.wallhub.android.core.designsystem.WallHubPageScaffold
 import com.wallhub.android.core.designsystem.WallHubSizeTokens
 import com.wallhub.android.core.designsystem.WallHubSpacing
-import com.wallhub.android.core.model.DiagnosticWorkshopVideoReadSession
 import com.wallhub.android.core.model.WorkshopVideoCdnProvider
 import com.wallhub.android.core.model.WorkshopVideoPlaybackFeedback
 import com.wallhub.android.core.model.WorkshopVideoReadDemand
@@ -104,6 +103,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.coroutineContext
 import kotlin.coroutines.resume
 import javax.inject.Inject
@@ -519,10 +519,12 @@ internal fun createSteamChunkPlayer(
         .setLoadControl(createSteamStreamingLoadControl())
         .build()
         .also { player ->
+            val demandFeedback = PlayerDemandFeedback(player, stream.contentLength)
+            player.addListener(demandFeedback)
             val mediaItem = MediaItem.fromUri(Uri.parse("steamchunk://${stream.fileName}"))
             val mediaSource =
                 ProgressiveMediaSource
-                    .Factory(SteamChunkDataSourceFactory(stream))
+                    .Factory(SteamChunkDataSourceFactory(stream, demandFeedback))
                     .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(STREAM_LOAD_RETRY_COUNT))
                     .createMediaSource(mediaItem)
             player.setMediaSource(mediaSource)
@@ -1045,12 +1047,76 @@ private tailrec fun Context.findActivity(): Activity? =
         else -> null
     }
 
+internal class PlayerDemandFeedback(
+    private val player: Player,
+    private val contentLength: Long,
+) : Player.Listener {
+    private val bufferedBytes = AtomicReference(0L)
+    private val deliveredBytesPerSecond = AtomicReference(0L)
+    private val bitrateBitsPerSecond = AtomicReference(0L)
+    private val lastSampleAtMs = AtomicReference(0L)
+
+    override fun onIsLoadingChanged(isLoading: Boolean) {
+        update()
+    }
+
+    override fun onPlaybackStateChanged(playbackState: Int) {
+        update()
+    }
+
+    override fun onEvents(player: Player, events: Player.Events) {
+        update()
+    }
+
+    private fun update() {
+        val bufferedMs = (player.bufferedPosition - player.currentPosition).coerceAtLeast(0L)
+        val durationMs = player.duration
+        bufferedBytes.set(
+            if (durationMs > 0L && contentLength > 0L) {
+                (bufferedMs * contentLength / durationMs).coerceIn(0L, contentLength)
+            } else {
+                0L
+            },
+        )
+        if (durationMs > 0L && contentLength > 0L) {
+            // Average file bitrate: the SDK sizes its rolling window in seconds of playback.
+            bitrateBitsPerSecond.set((contentLength * 8_000L / durationMs).coerceAtLeast(1L))
+        }
+    }
+
+    fun bufferedBytes(): Long = bufferedBytes.get()
+
+    fun bitrateBitsPerSecond(): Long = bitrateBitsPerSecond.get()
+
+    fun deliveredBytesPerSecond(): Long = deliveredBytesPerSecond.get()
+
+    fun recordDelivered(bytes: Int, elapsedMs: Long, nowMs: Long) {
+        if (bytes <= 0 || elapsedMs < MIN_RATE_SAMPLE_MS) return
+        val previousAt = lastSampleAtMs.getAndSet(nowMs)
+        val sampleBytesPerSecond = (bytes.toLong() * 1_000L / elapsedMs).coerceAtLeast(1L)
+        val previous = deliveredBytesPerSecond.get()
+        deliveredBytesPerSecond.set(
+            if (previousAt == 0L || nowMs - previousAt > THROUGHPUT_STALE_MS) {
+                sampleBytesPerSecond
+            } else {
+                (previous * 3L + sampleBytesPerSecond) / 4L
+            },
+        )
+    }
+
+    private companion object {
+        const val MIN_RATE_SAMPLE_MS = 25L
+        const val THROUGHPUT_STALE_MS = 5_000L
+    }
+}
+
 internal class SteamChunkDataSourceFactory(
     private val stream: WorkshopVideoStreamSession,
+    private val feedback: PlayerDemandFeedback? = null,
 ) : DataSource.Factory {
     private val cursor = StreamByteCursor()
 
-    override fun createDataSource(): DataSource = SteamChunkDataSource(stream, cursor)
+    override fun createDataSource(): DataSource = SteamChunkDataSource(stream, cursor, feedback)
 }
 
 /** Shared across Media3 data-source instances so reopen-at-cursor is not mistaken for a seek. */
@@ -1096,6 +1162,7 @@ internal class StreamDemandThrottle(
 internal class SteamChunkDataSource(
     private val stream: WorkshopVideoStreamSession,
     private val cursor: StreamByteCursor = StreamByteCursor(),
+    private val feedback: PlayerDemandFeedback? = null,
     private val clockMs: () -> Long = android.os.SystemClock::elapsedRealtime,
     private val demandThrottle: StreamDemandThrottle = StreamDemandThrottle(),
 ) : BaseDataSource(false) {
@@ -1137,48 +1204,23 @@ internal class SteamChunkDataSource(
         if (length == 0) return 0
         if (bytesRemaining == 0L) return C.RESULT_END_OF_INPUT
         val requestedLength = min(length.toLong(), min(bytesRemaining, STREAM_READ_WINDOW_BYTES)).toInt()
-        val readId = StreamTelemetry.nextReadId()
-        // The data source knows the exact byte range in this synchronous read. Use only that window;
-        // Media3's time buffer has no local bitrate map, so it is not converted to estimated bytes.
+        // The read cursor is the foreground critical range: nothing past it has been delivered to the player
+        // yet. Media3's forward buffer is measured in playback time and has no byte mapping here, so reporting
+        // it as contiguous file bytes would push the planner's refill offset past its own target window.
         publishDemand(
             position = readPosition,
-            // This read is not buffered yet; it is the foreground critical range. Mark zero so the SDK
-            // leaves its chunk to the synchronous reader and spends speculative workers on later chunks.
             bufferedBytes = 0L,
             kind = WorkshopVideoReadKind.SEQUENTIAL,
-            diagnosticReadId = readId,
         )
         val readStartedMs = android.os.SystemClock.elapsedRealtime()
-        StreamTelemetry.data(
-            stream,
-            "read_start",
-            mapOf(
-                "read_id" to readId,
-                "position" to readPosition,
-                "requested" to requestedLength,
-                "demand_position" to readPosition,
-                "demand_buffered" to 0L,
-                "remaining" to bytesRemaining,
-            ),
-        )
         val read =
             try {
-                if (stream is DiagnosticWorkshopVideoReadSession) {
-                    stream.readAtBlocking(
-                        position = readPosition,
-                        destination = buffer,
-                        destinationOffset = offset,
-                        length = requestedLength,
-                        diagnosticReadId = readId,
-                    )
-                } else {
-                    stream.readAtBlocking(
-                        position = readPosition,
-                        destination = buffer,
-                        destinationOffset = offset,
-                        length = requestedLength,
-                    )
-                }
+                stream.readAtBlocking(
+                    position = readPosition,
+                    destination = buffer,
+                    destinationOffset = offset,
+                    length = requestedLength,
+                )
             } catch (error: CancellationException) {
                 throw error
             } catch (error: IOException) {
@@ -1186,7 +1228,6 @@ internal class SteamChunkDataSource(
                     stream,
                     "read_failed",
                     mapOf(
-                        "read_id" to readId,
                         "position" to readPosition,
                         "failure_type" to "io",
                         "elapsed_ms" to (android.os.SystemClock.elapsedRealtime() - readStartedMs),
@@ -1201,7 +1242,6 @@ internal class SteamChunkDataSource(
                     stream,
                     "read_failed",
                     mapOf(
-                        "read_id" to readId,
                         "position" to readPosition,
                         "failure_type" to "unexpected",
                         "elapsed_ms" to (android.os.SystemClock.elapsedRealtime() - readStartedMs),
@@ -1209,25 +1249,13 @@ internal class SteamChunkDataSource(
                 )
                 throw IOException("Steam video chunk read failed", error)
             }
-        if (read == 0) {
-            StreamTelemetry.data(
-                stream,
-                "read_end",
-                mapOf("read_id" to readId, "bytes" to 0, "elapsed_ms" to (android.os.SystemClock.elapsedRealtime() - readStartedMs)),
-            )
-            return C.RESULT_END_OF_INPUT
-        }
+        if (read == 0) return C.RESULT_END_OF_INPUT
         readPosition += read
         bytesRemaining -= read
-        StreamTelemetry.data(
-            stream,
-            "read_end",
-            mapOf(
-                "read_id" to readId,
-                "position" to readPosition,
-                "bytes" to read,
-                "elapsed_ms" to (android.os.SystemClock.elapsedRealtime() - readStartedMs),
-            ),
+        feedback?.recordDelivered(
+            bytes = read,
+            elapsedMs = android.os.SystemClock.elapsedRealtime() - readStartedMs,
+            nowMs = android.os.SystemClock.elapsedRealtime(),
         )
         cursor.advance(readPosition)
         stream.reportBytesDeliveredToPlayer(read)
@@ -1252,32 +1280,21 @@ internal class SteamChunkDataSource(
         bufferedBytes: Long,
         kind: WorkshopVideoReadKind,
         force: Boolean = false,
-        diagnosticReadId: Long = 0L,
     ) {
         if (!demandThrottle.shouldPublish(position, clockMs(), force)) return
-        val feedback = stream.playbackFeedback()
-        // `position` is the progressive DataSource's file-byte cursor. Media3's forward buffer estimate is
-        // relative to its playback time position and has no exact byte-offset mapping here; feeding it as
-        // contiguous bytes after this cursor can put the SDK prefetch offset beyond its target window.
         stream.updateReadDemand(
             WorkshopVideoReadDemand(
                 position = position,
                 bufferedBytes = bufferedBytes,
                 kind = kind,
-                deliveredBytesPerSecond = feedback.deliveredBytesPerSecond,
-                bitrateBitsPerSecond = feedback.bitrateBitsPerSecond,
-                diagnosticReadId = diagnosticReadId,
+                deliveredBytesPerSecond = feedback?.deliveredBytesPerSecond() ?: 0L,
+                bitrateBitsPerSecond = feedback?.bitrateBitsPerSecond() ?: 0L,
             ),
         )
         StreamTelemetry.data(
             stream,
             "demand",
-            mapOf(
-                "position" to position,
-                "bytes" to bufferedBytes,
-                "kind" to kind.name,
-                "read_id" to diagnosticReadId,
-            ),
+            mapOf("position" to position, "bytes" to bufferedBytes, "kind" to kind.name),
         )
     }
 
@@ -1360,8 +1377,8 @@ internal fun cdnProviderLabel(context: Context, provider: WorkshopVideoCdnProvid
 private const val STREAM_LOAD_RETRY_COUNT = 0
 private const val STREAM_PLAYER_LOG_TAG = "WallHubStreamPlayer"
 // Bound Media3's Java heap footprint while the SDK fills its rolling transport window.
-private const val STREAM_MIN_BUFFER_MS = 5_000
-private const val STREAM_MAX_BUFFER_MS = 12_000
-private const val STREAM_BUFFER_FOR_PLAYBACK_MS = 2_000
-private const val STREAM_BUFFER_AFTER_REBUFFER_MS = 5_000
+private const val STREAM_MIN_BUFFER_MS = 15_000
+private const val STREAM_MAX_BUFFER_MS = 120_000
+private const val STREAM_BUFFER_FOR_PLAYBACK_MS = 3_000
+private const val STREAM_BUFFER_AFTER_REBUFFER_MS = 15_000
 private const val PLAYER_BUFFER_SAMPLE_INTERVAL_MS = 1_000L

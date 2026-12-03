@@ -55,6 +55,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Schedule
@@ -79,6 +80,8 @@ internal const val WALLHUB_QQ_GROUP_JOIN_URI =
 internal const val WALLHUB_REPOSITORY_LABEL = "ChEnLeo-7/WallHub2.0-For-Android"
 internal const val WALLHUB_REPOSITORY_URL =
     "https://github.com/ChEnLeo-7/WallHub2.0-For-Android"
+internal const val WALLHUB_LICENSE_URL =
+    "https://github.com/ChEnLeo-7/WallHub2.0-For-Android/blob/main/LICENSE"
 
 private val WALLHUB_AUTHOR =
     WallHubPerson(
@@ -230,6 +233,19 @@ private fun AboutWallHubPreferences(
                 onClick = {
                     onOpenExternalUri(
                         WALLHUB_REPOSITORY_URL,
+                        openRepositoryFailure,
+                    )
+                },
+            )
+        }
+        item {
+            PreferenceRow(
+                title = stringResource(R.string.settings_about_license),
+                summary = stringResource(R.string.settings_about_license_description),
+                icon = Icons.Outlined.Info,
+                onClick = {
+                    onOpenExternalUri(
+                        WALLHUB_LICENSE_URL,
                         openRepositoryFailure,
                     )
                 },

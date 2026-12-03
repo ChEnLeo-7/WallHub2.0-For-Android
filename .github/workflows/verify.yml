@@ -17,6 +17,8 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    env:
+      WALLHUB_STEAM_CONTENT_SDK_REPO: ${{ github.workspace }}/steam-content-sdk
     steps:
       - uses: actions/checkout@v4
       - name: Require Steam Content SDK repository configuration
@@ -25,7 +27,14 @@ jobs:
         run: test -n "$SDK_REPOSITORY"
       - name: Read locked Steam Content SDK commit
         id: sdk_ref
-        run: echo "sha=$(tr -d '[:space:]' < config/steam-content-sdk.commit)" >> "$GITHUB_OUTPUT"
+        run: |
+          python - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          from pathlib import Path
+
+          lock = json.loads(Path("config/steam-content-sdk.lock.json").read_text(encoding="utf-8"))
+          print(f"sha={lock['sdkSource']['commit']}")
+          PY
       - uses: actions/checkout@v4
         with:
           repository: ${{ vars.WALLHUB_STEAM_CONTENT_SDK_REPOSITORY }}

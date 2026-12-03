@@ -99,8 +99,8 @@ android {
     defaultConfig {
         applicationId = "com.wallhub.android"
         targetSdk = 35
-        versionCode = 35
-        versionName = "0.9.0"
+        versionCode = 36
+        versionName = "0.9.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         javaCompileOptions {
@@ -233,8 +233,9 @@ dependencies {
     implementation(libs.javax.inject)
     implementation(libs.json)
     implementation(libs.ktor.client.okhttp)
-    // Steam Content SDK: the app's Steam session, Workshop, and content backend.
-    implementation("io.steamcontent.sdk:sc-content-android-preview:0.1.169-playback97")
+    // Steam Content SDK coordinate is pinned by config/steam-content-sdk.lock.json.
+    val sdkLock = groovy.json.JsonSlurper().parse(rootProject.file("config/steam-content-sdk.lock.json")) as Map<*, *>
+    implementation(sdkLock["coordinate"] as String)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.coroutines.jdk8)

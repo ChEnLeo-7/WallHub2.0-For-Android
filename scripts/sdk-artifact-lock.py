@@ -29,9 +29,6 @@ check_locked_aar = _NATIVE_MODULE.check_locked_aar
 ROOT = Path(__file__).resolve().parents[1]
 LOCK_PATH = ROOT / "config/steam-content-sdk.lock.json"
 BUILD_FILE = ROOT / "app/build.gradle.kts"
-COORDINATE_PATTERN = re.compile(
-    r'implementation\("(io\.steamcontent\.sdk:sc-content-android-preview:([^"()]+))"\)'
-)
 SHA256_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 COMMIT_PATTERN = re.compile(r"^[0-9a-f]{40}$")
 PLACEHOLDER = "PLACEHOLDER_"
@@ -62,15 +59,23 @@ def validated_native_hashes(aar: Path) -> dict[str, str]:
 
 
 def configured_coordinate() -> tuple[str, str]:
-    match = COORDINATE_PATTERN.search(BUILD_FILE.read_text(encoding="utf-8"))
-    if not match:
-        fail("app/build.gradle.kts does not contain exactly formatted SDK preview dependency")
-    return match.group(1), match.group(2)
+    lock = load_lock()
+    coordinate = lock.get("coordinate")
+    if not isinstance(coordinate, str):
+        fail("lock coordinate must be a string")
+    parts = coordinate.split(":")
+    if len(parts) != 3 or parts[0] != "io.steamcontent.sdk" or parts[1] != "sc-content-android-preview":
+        fail(f"unexpected SDK coordinate in lock: {coordinate!r}")
+    build_file = BUILD_FILE.read_text(encoding="utf-8")
+    if 'implementation(sdkLock["coordinate"] as String)' not in build_file:
+        fail("app/build.gradle.kts must resolve the SDK coordinate from the lock file")
+    return coordinate, parts[2]
 
 
-def staged_artifact(version: str, extension: str) -> Path:
+def staged_artifact(version: str, extension: str, repository: Path | None = None) -> Path:
     name = f"sc-content-android-preview-{version}.{extension}"
-    return ROOT / "sc-sdk-maven/repository/io/steamcontent/sdk/sc-content-android-preview" / version / name
+    base = repository if repository is not None else ROOT / "sc-sdk-maven/repository"
+    return base / "io/steamcontent/sdk/sc-content-android-preview" / version / name
 
 
 def sdk_commit(sdk_repo: Path) -> str:
@@ -210,8 +215,11 @@ def verify(args: argparse.Namespace) -> None:
     coordinate, version = configured_coordinate()
     lock = load_lock()
     placeholder = verify_shape(lock, coordinate)
-    aar = Path(args.aar) if args.aar else staged_artifact(version, "aar")
-    pom = Path(args.pom) if args.pom else (aar.with_suffix(".pom") if args.aar else staged_artifact(version, "pom"))
+    repository = Path(args.repository) if args.repository else None
+    aar = Path(args.aar) if args.aar else staged_artifact(version, "aar", repository)
+    pom = Path(args.pom) if args.pom else (
+        aar.with_suffix(".pom") if args.aar else staged_artifact(version, "pom", repository)
+    )
     if placeholder:
         if args.require_complete:
             fail("SDK artifact lock contains placeholders; generate it from the LAN-produced AAR and POM")
@@ -262,6 +270,7 @@ def main() -> None:
     verify_parser.add_argument("--aar")
     verify_parser.add_argument("--pom")
     verify_parser.add_argument("--sdk-repo")
+    verify_parser.add_argument("--repository", help="Maven repository root containing the staged artifacts")
     verify_parser.add_argument("--sdk-commit-file")
     verify_parser.add_argument("--require-complete", action="store_true")
     verify_parser.set_defaults(handler=verify)

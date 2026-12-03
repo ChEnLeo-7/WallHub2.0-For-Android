@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.PeopleOutline
 import androidx.compose.material.icons.outlined.StarBorder
@@ -51,6 +52,7 @@ import com.wallhub.android.R
 import com.wallhub.android.core.designsystem.localizedTitle
 import com.wallhub.android.core.format.formatByteSize
 import com.wallhub.android.core.format.formatCompactCount
+import com.wallhub.android.core.model.SubscriptionState
 import com.wallhub.android.core.model.WorkshopSummary
 import kotlinx.coroutines.launch
 
@@ -95,7 +97,7 @@ private fun HomeCardQuickSheetContent(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val primaryActionLabel = content.action.label()
+    val subscribed = item.subscriptionState == SubscriptionState.SUBSCRIBED
     BoxWithConstraints(
         modifier =
             modifier
@@ -215,15 +217,19 @@ private fun HomeCardQuickSheetContent(
             item {
                 Button(
                     onClick = {
-                        content.onPrimaryAction(item)
+                        content.onSetSubscribed(item, !subscribed)
                         onDismiss()
                     },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
                     contentPadding = PaddingValues(horizontal = 24.dp, vertical = 16.dp),
                 ) {
-                    Icon(content.action.icon(), contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Outlined.Notifications, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.size(8.dp))
-                    Text(primaryActionLabel)
+                    Text(
+                        stringResource(
+                            if (subscribed) R.string.detail_unsubscribe else R.string.detail_subscribe,
+                        ),
+                    )
                 }
             }
         }

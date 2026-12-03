@@ -8,9 +8,9 @@
     <a href="https://github.com/ChEnLeo-7/WallHub2.0-For-Android/issues">Report an issue</a>
   </p>
   <p>
-    <a href="https://github.com/ChEnLeo-7/WallHub2.0-For-Android/actions/workflows/verify.yml"><img src="https://github.com/ChEnLeo-7/WallHub2.0-For-Android/actions/workflows/verify.yml/badge.svg?branch=main" alt="Android CI"></a>
+    <a href="https://github.com/ChEnLeo-7/WallHub2.0-For-Android/stargazers"><img src="https://img.shields.io/github/stars/ChEnLeo-7/WallHub2.0-For-Android?style=flat-square&amp;label=%E2%AD%90%20Stars" alt="⭐ GitHub Stars"></a>
     <a href="https://github.com/ChEnLeo-7/WallHub2.0-For-Android/releases/latest"><img src="https://img.shields.io/github/v/release/ChEnLeo-7/WallHub2.0-For-Android?display_name=tag&style=flat-square" alt="Latest release"></a>
-    <a href="LICENSE"><img src="https://img.shields.io/github/license/ChEnLeo-7/WallHub2.0-For-Android?style=flat-square" alt="License"></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-blue?style=flat-square" alt="License: AGPL-3.0-only"></a>
   </p>
 </div>
 
@@ -105,16 +105,34 @@ Check existing [GitHub Issues](https://github.com/ChEnLeo-7/WallHub2.0-For-Andro
 
 </details>
 
-## 🙏 Acknowledgements
+## 🙏 Acknowledgements and Inspiration
 
-WallHub uses open-source projects including [Jetpack Compose](https://developer.android.com/compose), [Material 3](https://m3.material.io/), [AndroidX Media3](https://developer.android.com/media/media3), [Room](https://developer.android.com/training/data-storage/room), and [WorkManager](https://developer.android.com/topic/libraries/architecture/workmanager). Thanks to their maintainers and contributors.
+We thank the following projects and their maintainers. They provide implementation references or foundational components for WallHub's Steam networking, Workshop content handling, Android UI components, and Material 3 interface.
+
+| Project | Description |
+| :--- | :--- |
+| [SteamKit](https://github.com/SteamRE/SteamKit) | Reference for Steam network protocols and service interactions. |
+| [DepotDownloader](https://github.com/SteamRE/DepotDownloader) | Reference for Steam depot manifests and content download flows. |
+| [kSteam](https://github.com/iTaysonLab/kSteam) | Reference for Kotlin Steam clients, authentication flows, and asynchronous architecture. |
+| [SteamHelper-rs](https://github.com/saskenuba/SteamHelper-rs) | Reference for Rust Steam networking, protocol types, and API wrappers. |
+| [material-3-skill](https://github.com/hamen/material-3-skill) | Design reference for Material 3 and Jetpack Compose implementations. |
+| [platform_uwu-sdk](https://github.com/uwuAOSP/platform_uwu-sdk) | Android Compose UI component library used by WallHub. |
+| [Material Design 3](https://m3.material.io/) | Google's official Material Design 3 specifications and component guidance. |
 
 ## ⚖️ Disclaimer
 
-WallHub does not provide or host Workshop content. Copyright, permissions, and restrictions for each item belong to its creator or other rights holders. Follow platform rules and local laws; do not distribute content without authorization. The software is provided “as is” under the [MIT License](LICENSE), and users assume the risks of its use.
+WallHub does not provide or host Workshop content. Copyright, permissions, and restrictions for each item belong to its creator or other rights holders. Follow platform rules and local laws; do not distribute content without authorization. The software is provided “as is” under the [GNU Affero General Public License v3.0 only (AGPL-3.0-only)](LICENSE). Modifying and conveying the software, or offering a network service based on a modified version, requires compliance with that license, including applicable source-code obligations. Users assume the risks of its use.
 
 ---
 
 **Finding WallHub useful? Leave a Star or report an issue.**
 
 [Star the project](https://github.com/ChEnLeo-7/WallHub2.0-For-Android/stargazers) · [Report an issue](https://github.com/ChEnLeo-7/WallHub2.0-For-Android/issues) · [Get the latest release](https://github.com/ChEnLeo-7/WallHub2.0-For-Android/releases/latest)
+
+## ⭐ Star History
+
+[![Star History Chart](https://api.star-history.com/svg?repos=ChEnLeo-7/WallHub2.0-For-Android&type=Date)](https://star-history.com/#ChEnLeo-7/WallHub2.0-For-Android&Date)
+
+## 💜 Support WallHub
+
+If WallHub is useful to you, you can [voluntarily support the project on Afdian](https://ifdian.net/a/wallhub). This is the project's only donation channel. Donations do not affect app functionality, purchase specific features, or guarantee an update schedule.

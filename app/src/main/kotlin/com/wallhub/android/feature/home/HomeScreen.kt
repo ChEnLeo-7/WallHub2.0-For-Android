@@ -647,10 +647,10 @@ private fun HomeScreenBody(
                             HomeCardAction.OPEN_STEAM -> onAction(HomeAction.OpenSteam(item.id))
                         }
                     },
-                    onDownload = { onAction(HomeAction.RequestDownload(it)) },
                     onSearchAuthor = { onAction(HomeAction.SearchAuthor(it)) },
                     onCopyText = { text, message -> onAction(HomeAction.CopyText(text, message)) },
                     onOpenSteam = { onAction(HomeAction.OpenSteam(it)) },
+                    onSetSubscribed = { item, subscribed -> onAction(HomeAction.SetSubscribed(item, subscribed)) },
                     onAuthorNameRequested = { onAction(HomeAction.RequestAuthorDisplayName(it)) },
                     gridState = gridState,
                     coverRequestSizePx = coverRequestSizePx,
@@ -1053,13 +1053,25 @@ private fun HomeViewModeToggle(
     }
 }
 
-private enum class HomeResultsPresentation {
-    Loading,
-    Error,
-    Empty,
-    Content,
+private sealed interface HomeResultsPresentation {
+    data object Loading : HomeResultsPresentation
+
+    /**
+     * Carries the message it was built from: the Crossfade keeps the outgoing target composed while it
+     * fades, and the state that produced the error is already cleared by the retry that ends it. Reading
+     * `state.error/errorRes` here would make one exiting frame assert on a message that no longer exists.
+     */
+    data class Error(
+        val message: String,
+    ) : HomeResultsPresentation
+
+    data object Empty : HomeResultsPresentation
+    data object Content : HomeResultsPresentation
 }
 
+// One composable dispatches every Home presentation state, so its branch count tracks the state machine
+// rather than a single algorithm. Splitting it to satisfy the threshold would only move the branches.
+@Suppress("CyclomaticComplexMethod")
 @Composable
 internal fun HomeResults(
     state: HomeUiState,
@@ -1069,10 +1081,10 @@ internal fun HomeResults(
     onPageSelected: (Int) -> Unit,
     onOpenDetail: (Long) -> Unit,
     onPrimaryAction: (WorkshopSummary) -> Unit,
-    onDownload: (WorkshopSummary) -> Unit,
     onSearchAuthor: (String) -> Unit,
     onCopyText: (String, Int) -> Unit,
     onOpenSteam: (Long) -> Unit,
+    onSetSubscribed: (WorkshopSummary, Boolean) -> Unit,
     onAuthorNameRequested: (WorkshopSummary) -> Unit,
     gridState: LazyGridState,
     coverRequestSizePx: Int,
@@ -1120,10 +1132,18 @@ internal fun HomeResults(
                     onContentTopChanged(coordinates.positionInRoot().y.roundToInt())
                 },
     ) {
-        val presentation =
+        val errorRes = state.errorRes
+        val explicitError = state.error
+        val errorMessage =
+            when {
+                explicitError != null -> explicitError
+                errorRes != null -> stringResource(errorRes)
+                else -> null
+            }
+        val presentation: HomeResultsPresentation =
             when {
                 state.isInitialLoading -> HomeResultsPresentation.Loading
-                (state.error != null || state.errorRes != null) && state.items.isEmpty() -> HomeResultsPresentation.Error
+                errorMessage != null && state.items.isEmpty() -> HomeResultsPresentation.Error(errorMessage)
                 state.items.isEmpty() -> HomeResultsPresentation.Empty
                 else -> HomeResultsPresentation.Content
             }
@@ -1141,10 +1161,10 @@ internal fun HomeResults(
                 )
             }
 
-                HomeResultsPresentation.Error -> {
+                is HomeResultsPresentation.Error -> {
                 WallHubEmptyState(
                     icon = Icons.Outlined.Refresh,
-                    title = state.error ?: stringResource(requireNotNull(state.errorRes)),
+                    title = targetPresentation.message,
                     actionLabel = stringResource(R.string.home_retry),
                     onAction = onRetry,
                     modifier = Modifier.fillMaxSize(),
@@ -1224,14 +1244,12 @@ internal fun HomeResults(
                                 layoutKey = layoutKey,
                                 metrics = cardMetrics,
                                 coverSizePx = coverSizePx,
-                                action = state.cardAction,
                                 onOpenDetail = onOpenDetail,
-                                onPrimaryAction = onPrimaryAction,
-                                onDownload = onDownload,
                                 onSearchAuthor = onSearchAuthor,
                                 onCopyText = onCopyText,
                                 onOpenSteam = onOpenSteam,
                                 onAuthorNameRequested = onAuthorNameRequested,
+                                onSetSubscribed = onSetSubscribed,
                             ),
                         )
                     }

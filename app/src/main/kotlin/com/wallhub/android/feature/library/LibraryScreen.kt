@@ -95,7 +95,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -126,9 +125,9 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
-import coil.compose.AsyncImage
 import com.wallhub.android.R
 import com.wallhub.android.core.format.formatCompactCount
+import com.wallhub.android.core.designsystem.WallHubCoverImage
 import com.wallhub.android.core.designsystem.WallHubEmptyState
 import com.wallhub.android.core.designsystem.WallHubHorizontalDivider
 import com.wallhub.android.core.designsystem.WallHubPageScaffold
@@ -2204,10 +2203,9 @@ private fun LibraryWorkshopCard(
                         .aspectRatio(16f / 10f),
             ) {
                 if (item.previewUrl != null) {
-                    AsyncImage(
+                    WallHubCoverImage(
                         model = item.previewUrl,
                         contentDescription = stringResource(R.string.library_preview, title),
-                        contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
                     )
                 } else {

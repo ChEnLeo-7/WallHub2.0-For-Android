@@ -1,7 +1,6 @@
 package com.wallhub.android.feature.home
 
 import androidx.compose.ui.unit.dp
-import com.wallhub.android.core.model.HomeCardAction
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -46,14 +45,12 @@ class HomeCardSceneStateTest {
                 layoutKey = HomeCardLayoutKey.resolve(HomeViewMode.GRID, 2),
                 metrics = HomeCardMetrics(0.dp, 0.dp, 0.dp),
                 coverSizePx = 0,
-                action = HomeCardAction.DOWNLOAD,
                 onOpenDetail = {},
-                onPrimaryAction = {},
-                onDownload = {},
                 onSearchAuthor = {},
                 onCopyText = { _, _ -> },
                 onOpenSteam = {},
                 onAuthorNameRequested = {},
+                onSetSubscribed = { _, _ -> },
             )
         scene.updateHostContent(content)
         assertEquals(content, scene.hostContent)
