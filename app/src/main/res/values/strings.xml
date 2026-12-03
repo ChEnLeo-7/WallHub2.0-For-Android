@@ -56,7 +56,6 @@
     <string name='setup_storage_access_granted'>File access granted</string>
     <string name='setup_storage_all_files_detail'>Android 11 and later grant “All files access” from the system settings page. WallHub only writes Download/WallHub and the local wallpaper folder; you can change this later in Settings → Downloads.</string>
     <string name='setup_storage_legacy_permission_detail'>Android 9 and earlier request storage write access when you continue. You can change the directory later in Settings → Downloads.</string>
-    <string name='setup_storage_authorization_failed'>The directory authorization could not be saved. Select it again and allow read and write access.</string>
     <string name='setup_storage_authorization_required'>Directory authorization is required to continue; Download/WallHub is selected by default.</string>
     <string name='setup_storage_legacy_permission_denied'>Storage access was not granted. Android 9 and earlier may be unable to export to Download/WallHub.</string>
     <string name='setup_finish_title'>Setup complete</string>
@@ -70,9 +69,7 @@
     <string name='setup_action_next'>Next</string>
     <string name='setup_action_skip'>Skip for now</string>
     <string name='setup_action_finish'>Start using WallHub</string>
-    <string name='setup_action_save_and_continue'>Save and continue</string>
     <string name='setup_action_continue'>Continue</string>
-    <string name='setup_network_check'>Save and check</string>
     <string name='setup_network_retry'>Retry checks</string>
     <string name='setup_network_status_checking'>Checking connectivity…</string>
     <string name='setup_network_status_passed'>Connectivity looks good</string>
@@ -95,7 +92,6 @@
     <string name='settings_category_basic_description'>Content access, notifications, and diagnostics</string>
     <string name='settings_about_wallhub_for_android'>About WallHub for Android</string>
     <string name='settings_about_entry_description'>Version, updates, project, and contributor information</string>
-    <string name='settings_about_version'>Version</string>
     <string name='settings_about_update_date'>Updated</string>
     <string name='settings_category_downloads'>Downloads</string>
     <string name='settings_category_downloads_description'>Export directory, concurrency, and proxy</string>
@@ -104,10 +100,7 @@
     <string name='settings_category_appearance'>Appearance</string>
     <string name='settings_category_appearance_description'>Theme, accent color, and Discover preferences</string>
     <string name='settings_action_back'>Back</string>
-    <string name='settings_action_back_to_settings'>Back to Settings</string>
     <string name='settings_diagnostics_title'>Diagnostics &amp; support</string>
-    <string name='settings_diagnostics_description'>Export redacted runtime information</string>
-    <string name='settings_diagnostic_log'>Diagnostic log</string>
     <string name='settings_diagnostic_log_description'>Includes device, network route, request timing, and error-chain details with sign-in credentials removed</string>
     <string name='settings_diagnostic_exporting'>Exporting…</string>
     <string name='settings_action_export_diagnostic_log'>Export diagnostic log</string>
@@ -122,14 +115,12 @@
     <string name='settings_nsfw_content'>NSFW content</string>
     <string name='settings_nsfw_content_description'>Understand what this content means before enabling it</string>
     <string name='settings_storage_location_title'>Storage location</string>
-    <string name='settings_storage_location_description'>Choose where converted files are exported</string>
     <string name='settings_current_export_directory'>Current export directory</string>
     <string name='settings_default_export_directory'>Default: Download/WallHub</string>
     <string name='settings_selected_export_directory'>Selected export directory</string>
     <string name='settings_file_access_title'>File access</string>
     <string name='settings_file_access_granted'>Granted, Download/WallHub is writable</string>
     <string name='settings_file_access_required'>Not granted, exports use the system Downloads folder</string>
-    <string name='settings_action_grant_file_access'>Grant file access</string>
     <string name='settings_action_choose_custom_directory'>Choose custom directory</string>
     <string name='settings_action_change_custom_directory'>Change custom directory</string>
     <string name='settings_action_restore_default_directory'>Restore default directory</string>
@@ -153,7 +144,6 @@
     <string name='settings_source_cache_empty'>No retained source cache to clear</string>
     <string name='settings_source_cache_clear_failed'>Unable to clear the retained source cache</string>
     <string name='settings_download_performance_title'>Download performance</string>
-    <string name='settings_download_performance_description'>Adjust task count and per-download chunk concurrency</string>
     <string name='settings_concurrent_downloads'>Concurrent downloads</string>
     <plurals name='settings_download_task_count'>
         <item quantity='one'>%1$d task</item>
@@ -165,7 +155,6 @@
         <item quantity='other'>%1$d chunks</item>
     </plurals>
     <string name='settings_network_proxy_title'>Network proxy</string>
-    <string name='settings_network_proxy_description'>All Steam network access uses this address: Workshop browsing, details, CM login, manifests and content downloads. Non-Steam resources keep their own route.</string>
     <string name='settings_legacy_proxy_confirmation_title'>Legacy proxy needs confirmation</string>
     <string name='settings_legacy_proxy_confirmation_description'>
          The saved legacy address was kept but is not enabled automatically.
@@ -177,28 +166,16 @@
     <string name='settings_proxy_field_label'>HTTP(S) / SOCKS5 proxy</string>
     <string name='settings_action_save_proxy_settings'>Save proxy settings</string>
     <string name='settings_theme_title'>Theme</string>
-    <string name='settings_theme_mode'>Theme mode</string>
-    <string name='settings_theme_mode_description'>Use light, dark, or the system setting</string>
     <string name='settings_theme_system'>System</string>
     <string name='settings_theme_light'>Light</string>
     <string name='settings_theme_dark'>Dark</string>
-    <string name='settings_interface_style_title'>Interface style</string>
-    <string name='settings_visual_style'>Appearance style</string>
     <string name='settings_visual_style_material3'>Material Design 3</string>
     <string name='settings_visual_style_material3_description'>Uses standard Material 3 components, motion, and layout.</string>
     <string name='settings_visual_style_material3_expressive'>Material Design 3 Expressive</string>
     <string name='settings_visual_style_material3_expressive_description'>Uses Material 3 Expressive shapes, spring motion, and expressive components.</string>
-    <string name='settings_personalized_color_title'>Personalized color</string>
-    <string name='settings_personalized_color_description'>Use wallpaper colors or a complete static Material palette</string>
     <string name='settings_system_dynamic_color'>System dynamic color</string>
-    <string name='settings_dynamic_color_wallpaper'>Palette follows the current system wallpaper</string>
-    <string name='settings_dynamic_color_fallback'>Wallpaper colors are unavailable; using a compatible palette</string>
-    <string name='settings_dynamic_color_disabled'>Using the static palette selected below</string>
     <string name='settings_themed_app_icon'>Themed app icon</string>
     <string name='settings_themed_app_icon_description'>Let the system launcher tint the app icon from wallpaper colors</string>
-    <string name='settings_requires_android_13'>Requires Android 13 or newer</string>
-    <string name='settings_static_palette'>Static palette</string>
-    <string name='settings_static_palette_description'>Used when system dynamic color is off</string>
     <string name='settings_accent_default'>Default</string>
     <string name='settings_accent_system_monet'>System Monet</string>
     <string name='settings_accent_blue'>Blue</string>
@@ -212,7 +189,6 @@
     <string name='settings_saturation_value'>Saturation %1$d%%</string>
     <string name='settings_brightness_value'>Brightness %1$d%%</string>
     <string name='settings_discover_title'>Discover</string>
-    <string name='settings_discover_description'>Control content density, filters, and the default card action</string>
     <string name='settings_items_per_page'>Items per page</string>
     <string name='settings_pagination'>Pagination</string>
     <string name='settings_pagination_infinite'>Infinite scroll</string>
@@ -236,7 +212,6 @@
     <string name='settings_action_play'>Play</string>
     <string name='settings_action_open_steam'>Steam</string>
     <string name='settings_streaming_cache'>Steam streaming cache</string>
-    <string name='settings_streaming_cache_description'>Limits persistent decrypted Steam Depot chunk storage reused across plays. Default: 512 MB, range: 128 MB–8 GB. In-session memory buffering is managed separately.</string>
     <string name='settings_clear_streaming_cache'>Clear online playback cache</string>
     <string name='settings_streaming_cache_cleared'>Cleared %1$s of online playback cache</string>
     <string name='settings_streaming_cache_empty'>No stored online playback cache to clear</string>
@@ -248,9 +223,6 @@
     <string name='settings_error_cache_size'>Enter a valid value from 128 to 8192</string>
     <string name='settings_action_apply'>Apply</string>
     <string name='settings_steam_account_title'>Steam account</string>
-    <string name='settings_steam_name'>Steam</string>
-    <string name='settings_steam_account_description'>Manage the sign-in session used by Library</string>
-    <string name='settings_steam_sign_in_status'>Sign-in status</string>
     <string name='settings_steam_signed_in_as'>Signed in: %1$s</string>
     <string name='settings_steam_saved_sign_in'>Steam account saved, currently disconnected</string>
     <string name='settings_steam_saved_offline_detail'>Your Steam account is saved; subscriptions, favorites, and downloads connect when needed.</string>
@@ -260,7 +232,6 @@
     <string name='settings_action_sign_out_steam'>Sign out of Steam</string>
     <string name='settings_confirm_steam_logout_title'>Sign out of Steam?</string>
     <string name='settings_confirm_steam_logout_description'>You will need to sign in again to access your subscriptions, favorites, and friend activity.</string>
-    <string name='settings_action_restore_steam_sign_in'>Restore Steam sign-in</string>
     <string name='settings_action_view_sign_in_progress'>View sign-in progress</string>
     <string name='settings_action_sign_in_steam'>Sign in to Steam</string>
     <string name='settings_steam_inline_sign_in_title'>Sign in to Steam</string>
@@ -286,9 +257,6 @@
     <string name='settings_steam_community_html'>Steam Community HTML</string>
     <string name='settings_steam_web_api'>Steam Web API</string>
     <string name='settings_steam_cm_websocket'>Steam CM WebSocket</string>
-    <string name='settings_data_source_community_description'>Use Steam Community pages for public data</string>
-    <string name='settings_data_source_web_api_description'>Discovery requires a valid Steam API key</string>
-    <string name='settings_data_source_cm_description'>Public discovery and details support anonymous CM; comments require sign-in</string>
     <string name='settings_steam_api_key'>Steam API Key</string>
     <string name='settings_action_hide_api_key'>Hide API key</string>
     <string name='settings_action_show_api_key'>Show API key</string>
@@ -296,7 +264,6 @@
     <string name='settings_action_clear_steam_api_key'>Clear Steam API Key</string>
     <string name='settings_action_save_steam_api_key'>Save Steam API Key</string>
     <string name='settings_error_open_steam_api_key_page'>Unable to open the Steam API key page</string>
-    <string name='settings_doh_urls'>DoH URLs</string>
     <string name='settings_doh_routes'>DoH routes</string>
     <string name='settings_doh_enabled_summary' tools:ignore='PluralsCandidate'>%1$d/%2$d enabled; tap to manage automatic selection</string>
     <string name='settings_error_invalid_doh_url'>Enter a valid HTTPS DoH URL</string>
@@ -306,9 +273,7 @@
     <string name='settings_discard_doh_changes_description'>Unsaved DoH URLs, enabled states, and priority changes will be lost.</string>
     <string name='settings_action_keep_editing'>Keep editing</string>
     <string name='settings_action_discard'>Discard</string>
-    <string name='settings_custom_doh'>Custom DoH</string>
     <string name='settings_doh_enabled_count' tools:ignore='PluralsCandidate'>%1$d/%2$d enabled</string>
-    <string name='settings_doh_reorder_description'>Long-press a handle and drag to change priority; top URLs are preferred.</string>
     <string name='settings_add_url'>Add URL</string>
     <string name='settings_https_doh_url'>HTTPS DoH URL</string>
     <string name='settings_new_doh_url_description'>New URLs are enabled and added at the end</string>
@@ -316,7 +281,6 @@
     <string name='settings_action_reset'>Reset</string>
     <string name='settings_action_cancel'>Cancel</string>
     <string name='settings_action_save_changes'>Save changes</string>
-    <string name='settings_action_drag_doh_url'>Drag %1$s to change priority</string>
     <string name='settings_action_delete_doh_url'>Delete %1$s</string>
     <string name='settings_doh_unsaved'>Unsaved</string>
     <string name='settings_doh_auto_explanation'>WallHub measures enabled routes on this network, then temporarily uses the five fastest domestic and five fastest international providers. Custom routes remain eligible.</string>
@@ -332,11 +296,6 @@
     <string name='settings_doh_not_measured'>Not measured on this network</string>
     <string name='settings_doh_move_up'>Move %1$s up</string>
     <string name='settings_doh_move_down'>Move %1$s down</string>
-    <string name='settings_experimental_notice_title'>Experimental features may change networking and playback</string>
-    <string name='settings_experimental_notice_description'>
-         Turn off the related option to return to the default flow if stability
-        issues occur.
-    </string>
     <string name='settings_online_playback_title'>Online playback</string>
     <string name='settings_steamkit_chunk_streaming'>Steam chunk streaming</string>
     <string name='settings_steamkit_chunk_streaming_description'>Stream directly from Steam when on; download before playback when off</string>
@@ -345,17 +304,10 @@
     <string name='settings_background_task_notifications_description'>Shows live progress for downloads, conversion, and export</string>
     <string name='settings_background_task_notifications_granted'>Allowed; tap to manage notification permission</string>
     <string name='settings_error_open_notification_settings'>Could not open notification settings</string>
-    <string name='settings_action_allow_background_notifications'>Allow background notifications</string>
-    <string name='settings_steam_login_title'>Steam sign-in</string>
     <string name='settings_steam_username'>Steam username</string>
     <string name='settings_password'>Password</string>
     <string name='settings_action_retry_restore_steam_session'>Retry restoring saved Steam session</string>
-    <string name='settings_steam_device_confirmation_hint'>
-         A confirmation request was sent to the Steam mobile app. This page will
-        continue automatically after approval.
-    </string>
     <string name='settings_action_use_steam_guard_code'>Use a Steam Guard code instead</string>
-    <string name='settings_steam_guard_code'>Steam Guard / email code</string>
     <string name='settings_action_submit_code'>Submit code</string>
     <string name='settings_about_developers'>Developers</string>
     <string name='settings_about_contributors'>Contributors</string>
@@ -372,17 +324,10 @@
     <string name='settings_about_license'>License</string>
     <string name='settings_about_license_description'>AGPL-3.0-only · Copyright CHENLEO_7 · No warranty · You may redistribute under this license</string>
     <string name='settings_error_open_github_repository'>Unable to open the GitHub repository</string>
-    <string name='settings_about_latest_version'>Latest %1$s · %2$s · %3$s</string>
     <string name='settings_about_current_version'>Current %1$s</string>
     <string name='settings_about_version_check'>Check for updates</string>
     <string name='settings_about_current_version_check'>Current %1$s; tap to check for updates</string>
-    <string name='settings_action_check_for_updates'>Check for updates</string>
-    <string name='settings_about_release_notes'>Release notes</string>
-    <string name='settings_about_release_notes_description'>Open the complete update notes</string>
-    <string name='settings_about_release_notes_title'>WallHub %1$s release notes</string>
-    <string name='settings_error_open_release_page'>Unable to open the release page</string>
     <string name='settings_about_wallhub_logo'>WallHub project logo</string>
-    <string name='settings_about_version_updated'>Version %1$s (%2$d) · Updated %3$s</string>
     <string name='settings_about_project_description'>
          An open-source Wallpaper Engine Workshop browser, downloader, and
         mobile wallpaper manager.
@@ -391,15 +336,7 @@
     <string name='settings_action_cancel_download'>Cancel download</string>
     <string name='settings_action_install_with_android_installer'>Install with Android installer</string>
     <string name='settings_action_download_latest_apk'>Download latest universal APK</string>
-    <string name='settings_action_open_on_github'>Open on GitHub</string>
-    <string name='settings_action_close'>Close</string>
-    <string name='settings_about_version_update'>Version update</string>
     <string name='settings_about_checking_updates'>Checking for updates…</string>
-    <string name='settings_about_update_available'>Version %1$s is available</string>
-    <string name='settings_about_up_to_date'>WallHub is up to date</string>
-    <string name='settings_about_downloading_apk'>Downloading APK</string>
-    <string name='settings_about_apk_verified'>APK downloaded and verified</string>
-    <string name='settings_about_update_failed'>Update operation failed</string>
     <string name='settings_error_authorize_export_directory'>Unable to authorize the export directory</string>
     <string name='settings_error_verified_apk_missing'>The verified APK does not exist</string>
     <string name='settings_error_open_android_installer'>Unable to open the Android system installer</string>
@@ -411,11 +348,7 @@
     <string name='navigation_discover'>Discover</string>
     <string name='navigation_profile'>Profile</string>
     <string name='navigation_downloads'>Downloads</string>
-    <string name='navigation_library'>Library</string>
     <string name='navigation_local'>Local</string>
-    <string name='navigation_collapse_sidebar'>Collapse sidebar</string>
-    <string name='navigation_expand_sidebar'>Expand sidebar</string>
-    <string name='discover_refresh'>Refresh discovery</string>
     <string name='discover_rail_trending'>Trending now</string>
     <string name='discover_load_more'>Load more discovery</string>
     <string name='discover_rail_mobile'>Mobile essentials</string>
@@ -477,12 +410,9 @@
     <string name='profile_sign_in'>Sign in to Steam</string>
     <string name='profile_subscriptions'>Subscriptions</string>
     <string name='profile_favorites'>Favorites</string>
-    <string name='profile_collection_hint'>Open your collection</string>
     <string name='profile_count_format'>%1$d items</string>
     <string name='profile_count_loading'>Loading count…</string>
     <string name='profile_count_unavailable'>Count unavailable</string>
-    <string name='profile_count_retry'>Retry counts</string>
-    <string name='profile_runtime'>Runtime</string>
     <string name='profile_runtime_unknown'>--</string>
     <string name='profile_hours_format'>%1$d hours</string>
     <string name='profile_runtime_summary'>Recorded Wallpaper runtime %1$s</string>
@@ -493,75 +423,14 @@
     <string name='downloads_tab_active'>Downloading</string>
     <string name='downloads_tab_completed'>Completed</string>
     <string name='management_settings'>Settings</string>
-    <string name='management_filters'>Filters</string>
-    <plurals name='management_filters_active'>
-        <item quantity='one'>Filters, %1$d active</item>
-        <item quantity='other'>Filters, %1$d active</item>
-    </plurals>
-    <string name='management_close_filters'>Close filters</string>
-    <string name='management_reset'>Reset</string>
-    <string name='management_download_status'>Download status</string>
-    <string name='management_download_status_supporting'>Filter by the current task phase</string>
-    <string name='management_wallpaper_type'>Wallpaper type</string>
-    <string name='management_download_type_supporting'>Show download tasks of a specific type</string>
-    <string name='management_collection'>Collection</string>
-    <string name='management_collection_supporting'>Switch the Steam account collection</string>
-    <string name='management_library_type_supporting'>Narrow the content in this collection</string>
-    <string name='management_browsing_mode'>Browsing mode</string>
-    <string name='management_browsing_mode_supporting'>Choose continuous loading or page controls</string>
-    <string name='management_format'>Format</string>
-    <string name='management_format_supporting'>Filter by local resource format</string>
-    <string name='management_import_state'>Import state</string>
-    <string name='management_import_state_supporting'>View resources by requested import state</string>
-    <string name='management_source'>Source</string>
-    <string name='management_source_supporting'>Limit results to a scanned location</string>
-    <string name='management_all_locations'>All locations</string>
-    <string name='management_sort'>Sort</string>
-    <string name='management_sort_supporting'>Choose the order of local resources</string>
-    <string name='management_organization'>Organization</string>
-    <string name='management_organization_supporting'>Combine favorites with one tag</string>
-    <string name='management_favorites_only'>Favorites only</string>
-    <string name='management_all_tags'>All tags</string>
-    <string name='management_downloads'>Downloads</string>
-    <string name='management_library'>Library</string>
-    <string name='management_local'>Local</string>
-    <string name='management_downloads_description'>Track download tasks</string>
-    <string name='management_library_description'>Manage cloud favorites</string>
-    <string name='management_local_description'>Organize local wallpapers</string>
-    <string name='management_download_filters'>Download filters</string>
     <string name='management_library_filters'>Library filters</string>
-    <string name='management_local_filters'>Local filters</string>
-    <string name='management_all'>All</string>
-    <string name='management_video'>Video</string>
-    <string name='management_unknown'>Unknown</string>
-    <string name='management_not_imported'>Not imported</string>
-    <string name='management_import_requested'>Import requested</string>
-    <string name='management_recent'>Recent</string>
-    <string name='management_name'>Name</string>
-    <string name='management_size'>Size</string>
-    <string name='management_type'>Type</string>
-    <string name='management_completed'>Completed</string>
-    <string name='management_active'>Active</string>
-    <string name='management_queued'>Queued</string>
-    <string name='management_failed'>Failed</string>
-    <string name='management_scene'>Scene</string>
-    <string name='management_web'>Web</string>
-    <string name='management_subscriptions'>Subscriptions</string>
-    <string name='management_favorites'>Favorites</string>
-    <string name='management_infinite_scroll'>Infinite scroll</string>
-    <string name='management_page_controls'>Page controls</string>
     <string name='home_back'>Back</string>
     <string name='home_search_workshop'>Search Workshop</string>
     <string name='home_search'>Search</string>
     <string name='home_loading_summary'>Loaded %1$d items out of about %2$d, currently on page %3$d of %4$d</string>
-    <string name='home_sidebar_loaded'>Loaded</string>
-    <string name='home_sidebar_total'>Total items</string>
-    <string name='home_sidebar_approx_total'>About %1$d</string>
-    <string name='home_sidebar_page'>Page %1$d of %2$d</string>
     <string name='home_source_community'>steam-community</string>
     <string name='home_source_web_api'>steam-web-api</string>
     <string name='home_source_steam_cm'>steam-cm</string>
-    <string name='home_refresh'>Refresh</string>
     <string name='home_exact_phrase'>Exact phrase</string>
     <string name='home_filter_sort'>Sort</string>
     <string name='home_filter_time'>Time</string>
@@ -569,10 +438,8 @@
     <string name='home_filter_rating'>Rating</string>
     <string name='home_filter_genre'>Genre</string>
     <string name='home_filter_resolution'>Resolution</string>
-    <string name='home_filter_none'>None</string>
     <string name='home_filter_select_all'>Select all</string>
     <string name='home_filter_invert'>Invert</string>
-    <string name='home_filter_search_genre'>Search genres…</string>
     <string name='home_filter_clear'>Clear</string>
     <string name='home_filter_count'>%1$d selected</string>
     <string name='home_filter_drawer_title'>Workshop filters</string>
@@ -585,23 +452,10 @@
     <string name='home_filter_official_tags'>Features</string>
     <string name='home_filter_official_summary'>%1$d required · %2$d excluded</string>
     <string name='home_filter_official_hint'>Tap to require, tap again to exclude, and tap a third time to clear.</string>
-    <string name='home_settings'>Settings</string>
     <string name='home_open_all_filters'>Open all filters</string>
-    <string name='home_discover_wallpapers'>Discover wallpapers</string>
     <string name='home_loading'>Loading…</string>
-    <plurals name='home_about_items'>
-        <item quantity='one'>About %1$d item</item>
-        <item quantity='other'>About %1$d items</item>
-    </plurals>
-    <plurals name='home_items'>
-        <item quantity='one'>%1$d item</item>
-        <item quantity='other'>%1$d items</item>
-    </plurals>
     <string name='home_grid_view'>Grid view</string>
     <string name='home_list_view'>List view</string>
-    <string name='home_grid_view_short'>Grid</string>
-    <string name='home_list_view_short'>List</string>
-    <string name='home_warming_steam_ip'>Warming up Steam IP…</string>
     <string name='home_retry'>Retry</string>
     <string name='home_no_matching_wallpapers'>No matching wallpapers</string>
     <string name='home_reload'>Reload</string>
@@ -611,8 +465,6 @@
     <string name='home_wallpaper_title'>Wallpaper title</string>
     <string name='home_wallpaper_title_copied'>Wallpaper title copied</string>
     <string name='home_author'>Author</string>
-    <string name='home_search_author'>Search this author’s wallpapers</string>
-    <string name='home_loading_steam_username'>Loading Steam username…</string>
     <string name='home_project_id'>Project ID</string>
     <string name='home_project_id_copied'>Project ID copied</string>
     <string name='home_download'>Download</string>
@@ -620,16 +472,12 @@
     <string name='home_open_in_steam'>Open in Steam</string>
     <string name='home_open_workshop'>Open workshop page</string>
     <string name='home_author_prefixed'>Author: %1$s</string>
-    <string name='home_preview_image'>%1$s preview image</string>
-    <string name='home_subscriptions'>Subscriptions</string>
-    <string name='home_favorites'>Favorites</string>
     <string name='home_storage_permission_denied'>Storage permission was not granted. Cannot export to Download/WallHub.</string>
     <string name='home_added_to_download_queue'>Added to download queue: %1$s</string>
     <string name='download_already_active'>Download already active: %1$s</string>
     <string name='home_unable_to_queue_download'>Unable to add to the download queue</string>
     <string name='home_subscribe_sign_in_required'>Sign in to Steam to subscribe</string>
     <string name='home_subscribe_failed'>Unable to update the subscription</string>
-    <string name='home_steam_ip_prewarm_failed'>Steam IP prewarm failed. Check your network and retry.</string>
     <string name='home_unable_to_load_workshop'>Unable to load Steam Workshop. Try again later.</string>
     <string name='home_reset'>Reset</string>
     <string name='home_sort_popular'>Popular</string>
@@ -657,7 +505,6 @@
     <string name='home_rating_questionable'>Questionable</string>
     <string name='home_rating_mature'>Mature</string>
     <string name='home_play'>Play</string>
-    <string name='home_play_video'>Play video</string>
     <string name='home_open_steam'>Steam</string>
     <string name='home_genre_abstract'>Abstract</string>
     <string name='home_genre_animal'>Animal</string>
@@ -684,20 +531,6 @@
     <string name='home_genre_television'>Television</string>
     <string name='home_genre_vehicle'>Vehicle</string>
     <string name='home_genre_unspecified'>Unspecified</string>
-    <string name='home_tag_approved'>Approved</string>
-    <string name='home_tag_audio_responsive'>Audio responsive</string>
-    <string name='home_tag_customizable'>Customizable</string>
-    <string name='home_tag_puppet_warp'>Puppet Warp</string>
-    <string name='home_tag_media_integration'>Media Integration</string>
-    <string name='home_tag_user_shortcut'>User Shortcut</string>
-    <string name='home_tag_video_texture'>Video Texture</string>
-    <string name='home_tag_asset_pack'>Asset Pack</string>
-    <string name='home_resolution_group_widescreen'>Widescreen</string>
-    <string name='home_resolution_group_ultrawide'>Ultrawide</string>
-    <string name='home_resolution_group_dual'>Dual monitor</string>
-    <string name='home_resolution_group_triple'>Triple monitor</string>
-    <string name='home_resolution_group_portrait'>Portrait / Mobile</string>
-    <string name='home_resolution_group_other'>Other</string>
     <string name='home_resolution_standard'>Standard</string>
     <string name='home_resolution_ultrawide'>Ultrawide</string>
     <string name='home_resolution_dual_monitor'>Dual monitor</string>
@@ -711,7 +544,6 @@
     <string name='detail_author_avatar'>Avatar of %1$s</string>
     <string name='detail_back'>Back</string>
     <string name='detail_back_to_wallpaper_top'>Back to wallpaper top</string>
-    <string name='detail_choose_format_automatically'>Automatically choose format</string>
     <string name='detail_close'>Close</string>
     <string name='detail_collapse_description'>Collapse description</string>
     <string name='detail_comment_author_unknown'>Could not determine the author of this item</string>
@@ -733,7 +565,6 @@
     <string name='detail_back_to_download_type'>Back to file type</string>
     <string name='detail_mpkg_conversion_quality'>MPKG conversion quality</string>
     <string name='detail_preserve_audio'>Keep audio after conversion</string>
-    <string name='detail_preserve_audio_description'>Copies recognized audio files into the converted scene package. Turning this off removes them.</string>
     <string name='detail_preserve_audio_compact'>Include recognized audio in the scene package</string>
     <string name='detail_start_download_mpkg'>Start MPKG download</string>
     <string name='mpkg_preset_compact_compatibility'>1/4 resolution</string>
@@ -798,7 +629,6 @@
     <string name='detail_online_playback_failed'>Steam online playback failed</string>
     <string name='detail_online_playback_session_invalidated'>Steam session expired during playback. Retry to reconnect.</string>
     <string name='detail_online_playback_cdn_exhausted'>All Steam video routes failed. Check the network route and retry.</string>
-    <string name='detail_error_details_title'>Error details</string>
     <string name='detail_online_video_init_failed'>Could not initialize Steam online chunked playback</string>
     <string name='detail_online_video_player'>Steam online playback</string>
     <string name='detail_open_steam_page'>Open Steam page</string>
@@ -808,10 +638,6 @@
     <string name='detail_hold_double_speed'>Playing at %1$s speed...</string>
     <string name='detail_post_comment'>Post comment</string>
     <string name='detail_preparing_video'>Preparing video…</string>
-    <string name='detail_caching_complete_video'>Caching the complete original video…</string>
-    <string name='detail_complete_video_cached'>Complete original video cached</string>
-    <string name='detail_complete_video_cache_limit'>Increase the streaming cache limit before caching this complete video.</string>
-    <string name='detail_complete_video_cache_failed'>Unable to cache the complete original video.</string>
     <string name='detail_preview_image'>Preview of %1$s</string>
     <string name='detail_project_id'>Project ID</string>
     <string name='detail_project_id_copied'>Project ID copied: %1$d</string>
@@ -856,7 +682,6 @@
     <string name='detail_video_queued_for_playback'>Video added to the download queue and will play automatically when complete</string>
     <string name='detail_views'>Views</string>
     <string name='detail_wallpaper_details'>Wallpaper details</string>
-    <string name='detail_wallpaper_information'>Wallpaper information</string>
     <string name='detail_wallpaper_title_copied'>Wallpaper title copied</string>
     <string name='detail_workshop_load_failed'>Could not load this Workshop item</string>
     <string name='detail_workshop_type_scene'>Scene</string>
@@ -882,9 +707,6 @@
     <string name='downloads_cancelled_summary'>Download cancelled. Retry or delete.</string>
     <string name='downloads_pause_all'>Pause all</string>
     <string name='downloads_resume_all'>Start all</string>
-    <string name='downloads_filter_actions'>Filter by type</string>
-    <string name='downloads_type_filter_description'>Choose which download types to show.</string>
-    <string name='downloads_filter_apply'>Apply</string>
     <string name='downloads_view_square'>1:1</string>
     <string name='downloads_view_wide'>16:9</string>
     <string name='downloads_expand_actions'>Show download actions</string>
@@ -922,8 +744,6 @@
     <string name='downloads_retry_failed'>Retry all failed downloads</string>
     <string name='downloads_clear_completed'>Clear completed downloads</string>
     <string name='downloads_clear_finished'>Clear finished downloads</string>
-    <string name='downloads_retry_failed_description'>Retry downloads that failed or were interrupted.</string>
-    <string name='downloads_clear_finished_description'>Remove completed or cancelled entries from this list.</string>
     <string name='downloads_clear_completed_description'>Remove completed entries from this list. Failed and active downloads are kept.</string>
     <string name='downloads_failed_retried'>Retrying %1$d failed download(s)</string>
     <string name='downloads_completed_cleared'>Cleared %1$d completed download(s)</string>
@@ -940,7 +760,6 @@
     <string name='library_open_video_details'>Open video details</string>
     <string name='library_open_in_steam'>Open in Steam</string>
     <string name='library_load_failed'>Unable to load your library</string>
-    <string name='library_title'>Library</string>
     <string name='library_search_placeholder'>Search saved wallpapers</string>
     <string name='library_clear_search'>Clear search</string>
     <string name='library_collapse_search'>Collapse search</string>
@@ -953,8 +772,6 @@
     <string name='library_retry_restore'>Retry restore</string>
     <string name='library_retry'>Retry</string>
     <string name='library_empty_search'>No matching wallpaper in this library</string>
-    <string name='library_empty_subscriptions'>No matching subscriptions</string>
-    <string name='library_empty_favorites'>No matching favorites</string>
     <string name='library_refresh'>Refresh</string>
     <string name='library_current_page_description'>Page %1$d; known last page %2$d; tap to enter a page</string>
     <string name='library_preview'>%1$s preview</string>
@@ -962,7 +779,6 @@
     <string name='library_favorites_count'>Favorites</string>
     <string name='library_collection_subscriptions'>My subscriptions</string>
     <string name='library_collection_favorites'>My favorites</string>
-    <string name='library_loaded_items'>%1$d loaded</string>
     <string name='library_unsubscribe'>Unsubscribe</string>
     <string name='library_remove_favorite'>Remove from favorites</string>
     <string name='library_unsubscribe_title'>Unsubscribe from wallpaper?</string>
@@ -972,8 +788,6 @@
     <string name='library_unsubscribed'>Wallpaper unsubscribed</string>
     <string name='library_removed_from_favorites'>Wallpaper removed from favorites</string>
     <string name='library_remove_failed'>Unable to update the Steam collection</string>
-    <string name='library_type_all'>All</string>
-    <string name='library_type_filter'>Filter library types</string>
     <string name='library_type_video'>Video</string>
     <string name='library_type_scene'>Scene</string>
     <string name='library_type_web'>Web</string>
@@ -1032,7 +846,6 @@
     <string name='local_delete_tag'>Delete tag</string>
     <string name='local_done'>Done</string>
     <string name='local_save'>Save</string>
-    <string name='local_exit_selection'>Exit selection</string>
     <plurals name='local_selected_count'>
         <item quantity='one'>%1$d selected</item>
         <item quantity='other'>%1$d selected</item>
@@ -1041,21 +854,16 @@
     <string name='local_delete_selected'>Delete selected</string>
     <string name='local_more_selection_actions'>More selection actions</string>
     <string name='local_toggle_favorites'>Toggle favorites</string>
-    <string name='local_cancel_scan'>Cancel scan</string>
     <string name='local_refresh_scan'>Refresh scan</string>
     <string name='local_search_placeholder'>Search local wallpapers</string>
-    <string name='local_clear_search'>Clear search</string>
     <string name='local_more_actions'>More local actions</string>
     <string name='local_choose_scan_directory'>Choose scan directory</string>
     <string name='local_remove_custom_directory'>Remove custom directory</string>
     <string name='local_empty'>No local wallpapers found</string>
-    <string name='local_import_requested_suffix'> · Import requested</string>
     <string name='local_favorite'>Favorite</string>
     <string name='local_can_import'>Can import to Wallpaper Engine</string>
     <string name='local_select_resource'>Select a resource to view details</string>
-    <string name='local_back_to_resources'>Back to resources</string>
     <string name='local_detail_actions'>Actions</string>
-    <string name='local_detail_workshop'>Workshop</string>
     <string name='local_file_information'>File information</string>
     <string name='local_format'>Format</string>
     <string name='local_detection'>Detection</string>
@@ -1065,7 +873,6 @@
     <string name='local_workshop_id'>Workshop ID</string>
     <string name='local_copy_workshop_id'>Copy Workshop ID</string>
     <string name='local_workshop_id_copied'>Workshop ID copied</string>
-    <string name='local_view_workshop_detail'>View wallpaper details</string>
     <string name='local_open_project_detail'>Open details page</string>
     <string name='local_conversion_preset'>Conversion tier</string>
     <string name='local_conversion_preset_unknown_external'>Unknown (external file)</string>
@@ -1116,13 +923,8 @@
     <string name='pagination_invalid_page'>Enter a valid positive page number</string>
     <string name='pagination_cancel'>Cancel</string>
     <string name='pagination_go'>Go</string>
-    <string name='pagination_first'>First</string>
     <string name='pagination_go_to_first_page'>Go to first page</string>
-    <string name='pagination_current'>Current</string>
-    <string name='pagination_last'>Last</string>
     <string name='pagination_go_to_page_number'>Go to page %1$d</string>
-    <string name='pagination_jump'>Jump</string>
-    <string name='pagination_enter_custom_page'>Enter a custom page</string>
     <string name='pagination_previous_page'>Previous page</string>
     <string name='pagination_next_page'>Next page</string>
     <string name='wallhub_player_mute'>Mute</string>
@@ -1185,7 +987,6 @@
     <string name='backend_download_notification_text'>Downloading Steam Workshop content</string>
     <string name='backend_download_notification_title'>WallHub is downloading</string>
     <string name='backend_download_pause_requested'>Pause requested. Verified data will be retained.</string>
-    <string name='backend_download_pausing'>Pausing download. Completed data will be retained.</string>
     <string name='backend_download_preparing_transfer'>Manifest ready with %1$d files. Probing the fastest CDN route…</string>
     <string name='backend_download_progress'>Downloading file %1$d of %2$d</string>
     <string name='backend_download_progress_file'>Downloading file %1$d of %2$d: %3$s</string>
@@ -1194,7 +995,6 @@
     <string name='backend_download_resolved_connecting'>Resolved %1$s. Connecting the %2$s content session…</string>
     <string name='backend_download_resolving_content'>Retrieving the depot key, manifest, and CDN routes…</string>
     <string name='backend_download_resuming_queue'>Resuming the Steam download queue…</string>
-    <string name='backend_download_resuming_session'>Continuing the current Steam content session…</string>
     <string name='backend_download_start_failed'>Unable to start the download: %1$s</string>
     <string name='backend_download_switch_account'>This task is linked to Steam account %1$s. Switch to that account to continue.</string>
     <string name='backend_local_authorization_expired'>Folder access has expired. Grant access again and retry.</string>
@@ -1207,7 +1007,6 @@
     <string name='backend_local_download_directory'>Download folder</string>
     <string name='backend_local_invalid_file_uri'>Invalid file address</string>
     <string name='backend_local_management_directory'>Local library folder</string>
-    <string name='backend_local_network_cover'>Steam cover</string>
     <string name='backend_local_read_failed'>Unable to read %1$s. Grant access again.</string>
     <string name='backend_local_reason_html_extension'>HTML file extension</string>
     <string name='backend_local_reason_mpkg_extension'>MPKG file extension</string>
@@ -1229,15 +1028,7 @@
     <string name='backend_local_scan_failed'>Unable to scan the folder</string>
     <string name='backend_local_storage_permission'>Storage permission is required to read %1$s</string>
     <string name='backend_steam_access_accelerated_connected'>Built-in no-SNI route connected</string>
-    <string name='backend_steam_access_accelerated_selected'>Direct connection failed. Built-in no-SNI routing is active.</string>
-    <string name='backend_steam_access_check_failed'>Steam route check failed: %1$s</string>
-    <string name='backend_steam_access_checking_host'>Checking %1$s</string>
-    <string name='backend_steam_access_checking_routes'>Checking Steam service routes in the background</string>
-    <string name='backend_steam_access_direct_degraded'>Steam direct connection failed. Checking built-in routes again.</string>
-    <string name='backend_steam_access_direct_ready'>Steam services are directly reachable</string>
     <string name='backend_steam_access_route_failed'>Built-in route failed: %1$s</string>
-    <string name='backend_steam_access_unavailable'>Neither direct nor built-in routes are available</string>
-    <string name='backend_steam_access_using_recent_route'>Route refresh failed. Continuing with the most recent available route.</string>
     <string name='backend_steam_anonymous_account'>anonymous Steam account</string>
     <string name='backend_steam_auth_rejected'>Steam could not verify this sign-in.</string>
     <string name='backend_steam_credentials_invalid'>The Steam account name or password is incorrect.</string>
@@ -1261,23 +1052,18 @@
     <string name='backend_steam_enter_guard_code'>Enter the Steam Guard mobile authenticator code</string>
     <string name='settings_steam_email_code'>Steam email code</string>
     <string name='settings_steam_mobile_code'>Steam Guard mobile authenticator code</string>
-    <string name='backend_steam_login_failed'>Steam sign-in failed: %1$s</string>
     <string name='backend_steam_login_timeout'>Steam sign-in timed out. Check your network and try again.</string>
-    <string name='backend_steam_machine_token_unsupported'>This Steam login requires a machine token that WallHub does not have. Sign in from a trusted Steam client first.</string>
     <string name='backend_steam_no_guard_request'>There is no pending Steam Guard verification request</string>
     <string name='backend_steam_no_manual_login'>
          There is no active sign-in to switch to a code. Enter your username and
         password again.
     </string>
     <string name='backend_steam_network_failed'>Could not reach Steam. Check your network and try again.</string>
-    <string name='backend_steam_reconnecting'>The first connection failed. Reconnecting to Steam…</string>
     <string name='backend_steam_requesting_login'>Requesting a Steam sign-in session…</string>
     <string name='backend_steam_restore_failed'>
          Unable to restore the Steam session right now. Check your network and
         try again.
     </string>
-    <string name='backend_steam_restore_rejected'>Steam temporarily rejected session restoration. Try again later.</string>
-    <string name='backend_steam_restore_timeout'>Steam session restoration timed out. Check your network and try again.</string>
     <string name='backend_steam_restoring_session'>Restoring the saved Steam session…</string>
     <string name='backend_steam_session_storage_unavailable'>The saved Steam session could not be read. Sign in again to replace it.</string>
     <string name='backend_steam_sdk_session_only'>Signed in to Steam. WallHub keeps this session alive and reconnects it if the connection drops.</string>

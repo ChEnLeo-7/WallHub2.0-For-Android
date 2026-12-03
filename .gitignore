@@ -24,13 +24,11 @@ replay_pid*.log
 keystore.properties
 signing.properties
 
-# Local agent instructions, skills, and working documentation. The two review documents stay tracked:
-# they carry measurements and audit results that must not disappear with the worktree.
+# Local agent instructions, skills, and working documentation. Research notes stay on this machine: the
+# repository publishes source only.
 /AGENTS.md
 /progress.md
-/docs/*
-!/docs/streaming-bandwidth.md
-!/docs/network-egress-review.md
+/docs/
 /.agents/
 /.pi/skills/wallhub-release-publish/
 /.opencode/skills/

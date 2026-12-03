@@ -79,8 +79,29 @@ class SteamEgressProbeTest {
     }
 
     @Test
-    fun `an empty selection is ambiguous not direct`() {
+    fun `an empty selection for every target means direct`() {
+        // A selector that answers nothing for every target is describing a direct connection. Treating it as
+        // ambiguous made every Steam request throw and kept the anti-blocking gate from ever running.
         val resolved = resolveSteamSystemProxy(selector(emptyList()), targets)
+
+        assertEquals(SteamSystemProxy.Absent, resolved)
+    }
+
+    @Test
+    fun `an empty selection mixed with a proxy stays ambiguous`() {
+        val mixed =
+            object : java.net.ProxySelector() {
+                override fun select(uri: java.net.URI?): List<Proxy> =
+                    if (uri?.host?.startsWith("api") == true) listOf(http()) else emptyList()
+
+                override fun connectFailed(
+                    uri: java.net.URI?,
+                    sa: java.net.SocketAddress?,
+                    ioe: java.io.IOException?,
+                ) = Unit
+            }
+
+        val resolved = resolveSteamSystemProxy(mixed, targets)
 
         assertEquals(SteamSystemProxy.Ambiguous(SteamProxyAmbiguity.EmptySelection), resolved)
     }
