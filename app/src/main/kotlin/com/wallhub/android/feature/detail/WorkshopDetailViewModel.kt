@@ -529,17 +529,19 @@ class WorkshopDetailViewModel
                                 }
                         }.onFailure { error ->
                             if (error is CancellationException && error !is TimeoutCancellationException) throw error
+                            // The raw message is transport detail, not a sentence for the player; keep it in the
+                            // log and show the localized failure text instead.
+                            Log.w(
+                                COMMENTS_LOG_TAG,
+                                "comments failed workshopId=$workshopId start=$start: ${error.javaClass.simpleName}: ${error.message}",
+                            )
                             mutableState.value =
                                 completeCommentsRequest(mutableState.value, requestGeneration) {
                                     copy(
                                         isLoadingComments = false,
                                         isLoadingMoreComments = false,
                                         commentsError =
-                                            if (error is TimeoutCancellationException) {
-                                                DetailUiText.Resource(R.string.detail_comments_load_failed)
-                                            } else {
-                                                error.toDetailUiText(R.string.detail_comments_load_failed)
-                                            },
+                                            DetailUiText.Resource(R.string.detail_comments_load_failed),
                                     )
                                 }
                         }

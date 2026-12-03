@@ -434,32 +434,54 @@ class CommunityWorkshopRepository internal constructor(
                     .header("User-Agent", USER_AGENT)
                     .header("X-Requested-With", "XMLHttpRequest")
                     .build()
-            val payload =
-                JSONObject(
-                    commentsClient.newCall(request).awaitBoundedBody(
-                        failureMessage = "Steam Community comment request failed",
-                        maxBytes = MAX_COMMUNITY_COMMENT_BYTES,
-                    ),
+            val body =
+                commentsClient.newCall(request).awaitBoundedBody(
+                    failureMessage = "Steam Community comment request failed",
+                    maxBytes = MAX_COMMUNITY_COMMENT_BYTES,
                 )
+            val payload = JSONObject(body)
             val html =
                 sequenceOf("comments_html", "html", "comments")
                     .map(payload::optString)
                     .firstOrNull(String::isNotBlank)
                     .orEmpty()
             val comments = CommunityWorkshopParser.parseComments(html, count, creatorId)
+            val success = payload.opt("success")
             val failed =
-                when (val success = payload.opt("success")) {
+                when (success) {
                     false -> true
                     is Number -> success.toInt() == 0
                     is String -> success == "0" || success.equals("false", ignoreCase = true)
                     else -> false
                 }
-            if (comments.isEmpty() && failed) return null
             val total =
                 sequenceOf("total_count", "total", "comment_count")
                     .mapNotNull { key -> payload.opt(key)?.toString()?.toIntOrNull() }
                     .firstOrNull()
                     ?.coerceAtLeast(0)
+            // What Steam actually answered is the only way to tell an empty thread from a refused one.
+            Log.d(
+                LOG_TAG,
+                "comments route url=$url bytes=${body.length} success=$success " +
+                    "total=${total ?: -1} html=${html.length} rows=${comments.size}",
+            )
+            if (comments.isEmpty() && failed) {
+                // An empty thread and a refused thread both answer success=false. Only a positive total proves
+                // Steam had rows we could not read, so zero stays an empty page instead of an error.
+                if (total == 0) {
+                    return WorkshopCommentPage(
+                        comments = emptyList(),
+                        start = start,
+                        count = count,
+                        nextStart = start,
+                        total = 0,
+                        hasMore = false,
+                        ownerId = ownerId.ifBlank { null },
+                    )
+                }
+                Log.w(LOG_TAG, "comments route refused url=$url success=$success total=${total ?: -1}")
+                return null
+            }
             if (comments.isEmpty() && total != 0) {
                 throw IOException("Steam Community comments schema returned no rows for total=${total ?: "unknown"}")
             }
