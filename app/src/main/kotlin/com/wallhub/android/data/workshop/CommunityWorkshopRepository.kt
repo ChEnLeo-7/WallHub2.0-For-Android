@@ -448,13 +448,7 @@ class CommunityWorkshopRepository internal constructor(
                     .orEmpty()
             val comments = CommunityWorkshopParser.parseComments(html, count, creatorId)
             val success = payload.opt("success")
-            val failed =
-                when (success) {
-                    false -> true
-                    is Number -> success.toInt() == 0
-                    is String -> success == "0" || success.equals("false", ignoreCase = true)
-                    else -> false
-                }
+            val failed = isRefusal(success)
             val total =
                 sequenceOf("total_count", "total", "comment_count")
                     .mapNotNull { key -> payload.opt(key)?.toString()?.toIntOrNull() }
@@ -467,10 +461,10 @@ class CommunityWorkshopRepository internal constructor(
                     "total=${total ?: -1} html=${html.length} rows=${comments.size}" +
                     if (body.length <= 512) " body=${body.take(200)}" else "",
             )
-            if (comments.isEmpty() && failed) {
+            when (classifyCommentAnswer(comments.size, failed, total)) {
                 // An empty thread and a refused thread both answer success=false. Only a positive total proves
                 // Steam had rows we could not read, so zero stays an empty page instead of an error.
-                if (total == 0) {
+                CommentAnswer.EMPTY_THREAD ->
                     return WorkshopCommentPage(
                         comments = emptyList(),
                         start = start,
@@ -480,11 +474,17 @@ class CommunityWorkshopRepository internal constructor(
                         hasMore = false,
                         ownerId = ownerId.ifBlank { null },
                     )
+
+                CommentAnswer.REFUSED -> {
+                    Log.w(LOG_TAG, "comments route refused url=$url success=$success total=${total ?: -1}")
+                    // Steam's text is generic ("此个人资料是私密的。" even for a login-gated item), so it is
+                    // carried for the log rather than shown. Retrying the same request cannot succeed.
+                    throw WorkshopCommentsUnavailableException(
+                        payload.optString("error").takeIf(String::isNotBlank),
+                    )
                 }
-                Log.w(LOG_TAG, "comments route refused url=$url success=$success total=${total ?: -1}")
-                // Steam names the reason in the payload ("此个人资料是私密的。" for a private profile). Surface
-                // it as a terminal state: retrying the same request cannot succeed.
-                throw WorkshopCommentsUnavailableException(payload.optString("error").takeIf(String::isNotBlank))
+
+                CommentAnswer.CONTENT -> Unit
             }
             if (comments.isEmpty() && total != 0) {
                 throw IOException("Steam Community comments schema returned no rows for total=${total ?: "unknown"}")
@@ -1106,6 +1106,33 @@ private const val MAX_COMMUNITY_PROFILE_BYTES = 64 * 1024
 private const val MAX_COMMUNITY_AUTHOR_LOOKUPS = 8
 private val COMMUNITY_PROFILE_NAME =
     Regex("""<steamID>(.*?)</steamID>""", setOf(RegexOption.DOT_MATCHES_ALL))
+
+/** How a comment request should read Steam's answer. */
+private enum class CommentAnswer {
+    CONTENT,
+    EMPTY_THREAD,
+    REFUSED,
+}
+
+private fun isRefusal(success: Any?): Boolean =
+    when (success) {
+        false -> true
+        is Number -> success.toInt() == 0
+        is String -> success == "0" || success.equals("false", ignoreCase = true)
+        else -> false
+    }
+
+private fun classifyCommentAnswer(
+    rows: Int,
+    refused: Boolean,
+    total: Int?,
+): CommentAnswer =
+    when {
+        rows > 0 -> CommentAnswer.CONTENT
+        !refused -> CommentAnswer.CONTENT
+        total == 0 -> CommentAnswer.EMPTY_THREAD
+        else -> CommentAnswer.REFUSED
+    }
 
 /**
  * Steam refused the comment thread for a reason another request cannot change, such as a private author
