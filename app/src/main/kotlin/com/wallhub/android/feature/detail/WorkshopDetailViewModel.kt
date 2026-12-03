@@ -251,9 +251,14 @@ class WorkshopDetailViewModel
                             }
                             val author =
                                 runCatching {
-                                    detail.summary.creatorId?.let {
-                                        accountWorkshopRepository.resolveAuthorDisplayNameByAccountId(it)
-                                    }
+                                    // A detail opened from a list the SDK seeded (favorites, library) can arrive
+                                    // without a creator id, so the item's own AUTHOR field is the remaining way to
+                                    // name the author. Without it the card falls back to "Steam 创作者" even though
+                                    // the community page knows the name.
+                                    detail.summary.creatorId
+                                        ?.let { accountWorkshopRepository.resolveAuthorDisplayNameByAccountId(it) }
+                                        ?.takeIf(String::isNotBlank)
+                                        ?: accountWorkshopRepository.resolveAuthorDisplayName(workshopId)
                                 }
                                     .getOrNull()
                                     ?.takeIf(String::isNotBlank)

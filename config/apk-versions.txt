@@ -2,3 +2,4 @@
 # The same values are embedded in the APK manifest, so either side identifies the other:
 #   aapt2 dump xmltree --file AndroidManifest.xml app-release.apk | grep BUILD_COMMIT
 0.9.02 | eb6907fc4e5f | 2372d0d46dc04fb3bddfdf2be73dd908578ccbb967c4f39a9598dc4bc9160e73 | 13129641 | 2026-12-03T23:16+08:00
+0.9.03 | 605ad55e0b07 | 14727cc7a071aa623522ed197ee96be9e357c93dab467999952837103ee193d7 | 13129637 | 2026-12-03T23:36+08:00

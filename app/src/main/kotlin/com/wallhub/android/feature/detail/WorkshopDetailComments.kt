@@ -216,7 +216,10 @@ internal fun DetailCommentsPage(
                         item {
                             WallHubEmptyState(
                                 icon = Icons.Outlined.Refresh,
-                                title = requireNotNull(error).resolve(),
+                                // Crossfade keeps the outgoing Error content composed while a retry clears
+                                // `error`, so this frame can see null. Crash on it and the whole screen dies
+                                // exactly when the player taps 重试.
+                                title = error?.resolve() ?: stringResource(R.string.detail_comments_load_failed),
                                 actionLabel = stringResource(R.string.detail_retry),
                                 onAction = onRetry,
                             )
