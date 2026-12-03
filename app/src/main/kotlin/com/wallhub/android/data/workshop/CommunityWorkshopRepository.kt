@@ -545,16 +545,30 @@ class CommunityWorkshopRepository internal constructor(
                     steamIds = page.items.mapNotNull(WorkshopSummary::creatorId).toSet(),
                     steamApiKey = steamApiKey,
                 )
-            if (profiles.isEmpty()) return page
+            var communityLookups = 0
             return page.copy(
                 items =
                     page.items.map { item ->
-                        val profile = item.creatorId?.let(profiles::get) ?: return@map item
-                        item.copy(
-                            author = profile.displayName,
-                            authorAvatarUrl = profile.avatarUrl,
-                            authorPlaceholder = WorkshopAuthorPlaceholder.NONE,
-                        )
+                        val profile = item.creatorId?.let(profiles::get)
+                        if (profile != null) {
+                            return@map item.copy(
+                                author = profile.displayName,
+                                authorAvatarUrl = profile.avatarUrl,
+                                authorPlaceholder = WorkshopAuthorPlaceholder.NONE,
+                            )
+                        }
+                        if (item.authorPlaceholder == WorkshopAuthorPlaceholder.NONE ||
+                            communityLookups >= MAX_COMMUNITY_AUTHOR_LOOKUPS
+                        ) {
+                            return@map item
+                        }
+                        communityLookups += 1
+                        val name = item.creatorId?.toLongOrNull()?.let(::loadCommunityAuthorName)
+                        if (name.isNullOrBlank()) {
+                            item
+                        } else {
+                            item.copy(author = name, authorPlaceholder = WorkshopAuthorPlaceholder.NONE)
+                        }
                     },
             )
         }
@@ -565,15 +579,47 @@ class CommunityWorkshopRepository internal constructor(
         ): WorkshopDetail {
             if (detail.summary.authorPlaceholder == WorkshopAuthorPlaceholder.NONE) return detail
             val creatorId = detail.creatorId ?: detail.summary.creatorId ?: return detail
-            val profile = loadSteamProfiles(setOf(creatorId), steamApiKey)[creatorId] ?: return detail
+            val profile = loadSteamProfiles(setOf(creatorId), steamApiKey)[creatorId]
+            // The item page of a restricted Workshop entry answers with a login wall, so the creators block
+            // never arrives. The author's own profile XML still answers anonymously and needs no API key, so
+            // the name comes from the same source the item came from.
+            val name = profile?.displayName ?: loadCommunityAuthorName(creatorId.toLongOrNull() ?: 0L)
+            if (name.isNullOrBlank()) return detail
             return detail.copy(
                 summary =
                     detail.summary.copy(
-                        author = profile.displayName,
-                        authorAvatarUrl = profile.avatarUrl,
+                        author = name,
+                        authorAvatarUrl = profile?.avatarUrl ?: detail.summary.authorAvatarUrl,
                         authorPlaceholder = WorkshopAuthorPlaceholder.NONE,
                     ),
             )
+        }
+
+        /** Reads the persona name from the public profile XML, which answers without a session or key. */
+        private fun loadCommunityAuthorName(creatorId: Long): String? {
+            if (creatorId <= 0L) return null
+            val request =
+                Request
+                    .Builder()
+                    .url("$COMMUNITY_PROFILE_URL/$creatorId/?xml=1")
+                    .header("User-Agent", USER_AGENT)
+                    .build()
+            return runCatching {
+                communityDetailClient.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) return@use null
+                    val body =
+                        response.body.byteStream().use { input ->
+                            input.readBytesBounded(MAX_COMMUNITY_PROFILE_BYTES).toString(Charsets.UTF_8)
+                        }
+                    val raw = COMMUNITY_PROFILE_NAME.find(body)?.groupValues?.get(1) ?: return@use null
+                    raw
+                        .trim()
+                        .removePrefix("<![CDATA[")
+                        .removeSuffix("]]>")
+                        .trim()
+                        .takeIf(String::isNotEmpty)
+                }
+            }.getOrNull()
         }
 
         private fun enrichCommentAuthors(
@@ -1054,6 +1100,11 @@ private const val STEAM_PROFILE_POSITIVE_TTL_MS = 20L * 60L * 1_000L
 private const val STEAM_PROFILE_NEGATIVE_TTL_MS = 90L * 1_000L
 private val DETAIL_SEED_TTL_NANOS = TimeUnit.MINUTES.toNanos(30)
 private const val LOG_TAG = "WallHubWorkshop"
+private const val COMMUNITY_PROFILE_URL = "https://steamcommunity.com/profiles"
+private const val MAX_COMMUNITY_PROFILE_BYTES = 64 * 1024
+private const val MAX_COMMUNITY_AUTHOR_LOOKUPS = 8
+private val COMMUNITY_PROFILE_NAME =
+    Regex("""<steamID>(.*?)</steamID>""", setOf(RegexOption.DOT_MATCHES_ALL))
 
 /**
  * Steam refused the comment thread for a reason another request cannot change, such as a private author
