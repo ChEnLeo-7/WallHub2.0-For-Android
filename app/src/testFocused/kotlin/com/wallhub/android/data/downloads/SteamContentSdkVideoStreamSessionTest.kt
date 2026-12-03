@@ -182,7 +182,7 @@ class SteamContentSdkVideoStreamSessionTest {
 
             val stream = repository.open(7L)
             try {
-                assertEquals(32L * 1024L * 1024L, sdkSession.requestedCacheCapacityBytes)
+                assertEquals(64L * 1024L * 1024L, sdkSession.requestedCacheCapacityBytes)
             } finally {
                 stream.close()
                 root.deleteRecursively()
@@ -520,7 +520,7 @@ class SteamContentSdkVideoStreamSessionTest {
             manifestId: Long,
             cacheCapacityBytes: Long,
         ): SteamContentSdkRangeStream {
-            require(cacheCapacityBytes <= 32L * 1024L * 1024L) {
+            require(cacheCapacityBytes <= 64L * 1024L * 1024L) {
                 "stream cache capacity exceeds the per-stream ceiling"
             }
             requestedCacheCapacityBytes = cacheCapacityBytes

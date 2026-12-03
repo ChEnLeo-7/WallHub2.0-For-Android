@@ -348,5 +348,7 @@ private fun streamCacheNamespace(
 }
 
 // A fixed per-stream ceiling keeps decoded playback memory bounded independently of the disk-cache setting.
-private const val SDK_STREAM_MEMORY_CACHE_BYTES = 32L * 1024L * 1024L
+// The SDK derives both the rolling window and its 64 MiB ceiling from this budget, so the cache is sized to
+// that ceiling: a larger window turns the initial fill into a longer sustained download.
+private const val SDK_STREAM_MEMORY_CACHE_BYTES = 64L * 1024L * 1024L
 private const val BYTES_PER_MB = 1024L * 1024L
