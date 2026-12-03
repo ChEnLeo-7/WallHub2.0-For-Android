@@ -32,6 +32,15 @@
         android:theme="@style/Theme.WallHub"
         tools:targetApi="33"
         android:usesCleartextTraffic="true">
+        <meta-data
+            android:name="com.wallhub.android.BUILD_VERSION"
+            android:value="${buildVersion}" />
+        <meta-data
+            android:name="com.wallhub.android.BUILD_COMMIT"
+            android:value="${buildCommit}" />
+        <meta-data
+            android:name="com.wallhub.android.BUILD_TREE_DIRTY"
+            android:value="${buildTreeDirty}" />
         <service
             android:name="androidx.appcompat.app.AppLocalesMetadataHolderService"
             android:enabled="false"

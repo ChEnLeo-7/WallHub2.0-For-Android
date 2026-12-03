@@ -1,0 +1,3 @@
+# Every release APK, newest last: version | source commit | apk sha256 | bytes | built at
+# The same values are embedded in the APK manifest, so either side identifies the other:
+#   aapt2 dump xmltree --file AndroidManifest.xml app-release.apk | grep BUILD_COMMIT

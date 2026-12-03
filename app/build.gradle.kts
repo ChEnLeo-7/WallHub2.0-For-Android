@@ -1,5 +1,6 @@
 import org.gradle.api.tasks.testing.logging.TestExceptionFormat
 import java.security.KeyStore
+import java.util.Properties
 import java.security.MessageDigest
 import java.security.cert.X509Certificate
 
@@ -94,13 +95,51 @@ if (hasReleaseSigning) {
     }
 }
 
+// Release identity comes from version.properties so the version name, the version code, and the APK's own
+// provenance can never drift apart. The patch is two digits and carries into minor at 99: 0.9.98, 0.9.99,
+// 0.10.00. Every release APK must use a version that has not produced one before (config/apk-versions.txt).
+val releaseVersionProperties =
+    Properties().apply {
+        rootProject.layout.projectDirectory.file("version.properties").asFile.inputStream().use { load(it) }
+    }
+val releaseMajor = releaseVersionProperties.getProperty("major").trim().toInt()
+val releaseMinor = releaseVersionProperties.getProperty("minor").trim().toInt()
+val releasePatch = releaseVersionProperties.getProperty("patch").trim().toInt()
+check(releasePatch in 0..99) { "version.properties patch must be 0..99; bump carries into minor" }
+val releaseVersionName = "$releaseMajor.$releaseMinor.${releasePatch.toString().padStart(2, '0')}"
+val releaseVersionCode = releaseMajor * 10000 + releaseMinor * 100 + releasePatch
+val releaseCommit =
+    providers
+        .exec { commandLine("git", "rev-parse", "--short=12", "HEAD"); workingDir = rootDir }
+        .standardOutput
+        .asText
+        .map { it.trim() }
+        .orNull
+        ?: "unknown"
+val releaseTreeDirty =
+    providers
+        .exec { commandLine("git", "status", "--porcelain"); workingDir = rootDir }
+        .standardOutput
+        .asText
+        .map { it.isNotBlank() }
+        .orNull
+        ?: true
+
 android {
     namespace = "com.wallhub.android"
     defaultConfig {
         applicationId = "com.wallhub.android"
         targetSdk = 35
-        versionCode = 36
-        versionName = "0.9.1"
+        versionCode = releaseVersionCode
+        versionName = releaseVersionName
+        // An APK can be traced back to its source without decompiling: read these from the manifest with
+        // `aapt2 dump xmltree --file AndroidManifest.xml <apk>`.
+        manifestPlaceholders["buildVersion"] = releaseVersionName
+        manifestPlaceholders["buildCommit"] = releaseCommit
+        manifestPlaceholders["buildTreeDirty"] = releaseTreeDirty.toString()
+        buildConfigField("String", "RELEASE_VERSION", "\"$releaseVersionName\"")
+        buildConfigField("String", "GIT_COMMIT", "\"$releaseCommit\"")
+        buildConfigField("boolean", "GIT_TREE_DIRTY", releaseTreeDirty.toString())
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         javaCompileOptions {
@@ -364,4 +403,36 @@ tasks.register("verifyLintSourceWarningBudget") {
         }
         logger.lifecycle("Main-source Lint warnings: $warningCount/$lintSourceWarningBudget")
     }
+}
+
+// Refuse to produce a second APK for a version that already shipped one. The mapping file is the ledger the
+// release notes read, and the APK carries the same version and commit in its manifest.
+val apkVersionLog = rootProject.layout.projectDirectory.file("config/apk-versions.txt")
+val lastRecordedApkVersion =
+    providers.provider {
+        val log = apkVersionLog.asFile
+        if (!log.isFile) {
+            null
+        } else {
+            log
+                .readLines()
+                .lastOrNull { it.isNotBlank() && !it.trimStart().startsWith("#") }
+                ?.substringBefore('|')
+                ?.trim()
+        }
+    }
+val verifyReleaseVersionIsUnused by tasks.registering {
+    group = "verification"
+    description = "Fails when this version already produced an APK; run scripts/bump-version.ps1 first."
+    val currentVersion = releaseVersionName
+    val previousVersion = lastRecordedApkVersion
+    doLast {
+        val previous = previousVersion.orNull
+        check(previous != currentVersion) {
+            "version $currentVersion already produced an APK; run scripts/bump-version.ps1 and build again"
+        }
+    }
+}
+tasks.matching { it.name == "assembleRelease" || it.name == "bundleRelease" }.configureEach {
+    dependsOn(verifyReleaseVersionIsUnused)
 }
