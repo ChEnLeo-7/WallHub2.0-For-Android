@@ -463,7 +463,8 @@ class CommunityWorkshopRepository internal constructor(
             Log.d(
                 LOG_TAG,
                 "comments route url=$url bytes=${body.length} success=$success " +
-                    "total=${total ?: -1} html=${html.length} rows=${comments.size}",
+                    "total=${total ?: -1} html=${html.length} rows=${comments.size}" +
+                    if (body.length <= 512) " body=${body.take(200)}" else "",
             )
             if (comments.isEmpty() && failed) {
                 // An empty thread and a refused thread both answer success=false. Only a positive total proves
@@ -839,7 +840,7 @@ class CommunityWorkshopRepository internal constructor(
                 Log.w(
                     LOG_TAG,
                     "detail $branch id=$workshopId ms=${elapsedMs(startedAt)} " +
-                        "outcome=failure error=${error.javaClass.simpleName}",
+                        "outcome=failure error=${error.javaClass.simpleName}: ${error.message?.take(200)}",
                 )
                 Result.failure(error)
             }
