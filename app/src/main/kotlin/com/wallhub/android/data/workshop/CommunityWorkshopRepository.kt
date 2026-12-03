@@ -239,7 +239,8 @@ class CommunityWorkshopRepository internal constructor(
                 }
                 val steamApiKey = preferences.steamApiKey.trim()
                 val freshDetail = when (source) {
-                    SteamWorkshopDataSource.COMMUNITY_HTML -> getCommunityDetail(workshopId)
+                    SteamWorkshopDataSource.COMMUNITY_HTML ->
+                        enrichDetailAuthor(getCommunityDetail(workshopId), steamApiKey)
 
                     SteamWorkshopDataSource.WEB_API -> {
                         val loaded =
