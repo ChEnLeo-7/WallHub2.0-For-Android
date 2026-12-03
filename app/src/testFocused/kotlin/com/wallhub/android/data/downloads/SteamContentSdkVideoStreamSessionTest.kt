@@ -314,6 +314,34 @@ class SteamContentSdkVideoStreamSessionTest {
     }
 
     @Test
+    fun `a demand that carries its own throughput is used when the player has sampled none`() {
+        // The reader may measure a rate itself before any player feedback arrives; the demand field is the
+        // documented fallback for exactly that case, so it must still reach the SDK.
+        val fixture = fixture(contentLength = 1_000L)
+
+        fixture.session.updateReadDemand(
+            WorkshopVideoReadDemand(
+                position = 250L,
+                bufferedBytes = 350L,
+                kind = WorkshopVideoReadKind.SEQUENTIAL,
+                deliveredBytesPerSecond = 4_000_000L,
+            ),
+        )
+
+        assertTrue(fixture.stream.demandLatch.await(2, TimeUnit.SECONDS))
+        assertEquals(
+            SteamContentSdkPlaybackDemand(
+                position = 250L,
+                bufferedBytes = 350L,
+                throughputBytesPerSecond = 4_000_000L,
+                bitrateBitsPerSecond = 1L,
+                rebuffered = false,
+            ),
+            fixture.stream.demands.single(),
+        )
+    }
+
+    @Test
     fun `seek advances generation synchronously before forwarding demand clamped to file end`() {
         val fixture = fixture(contentLength = 1_000L)
 
