@@ -107,11 +107,6 @@ internal class SteamAccessRouteStore(
         }
     }
 
-    private fun legacyKey(
-        networkType: String,
-        hostname: String,
-    ): String = "$networkType|${hostname.lowercase().trimEnd('.')}"
-
     private fun readRecords(
         networkType: String,
         hostname: String,

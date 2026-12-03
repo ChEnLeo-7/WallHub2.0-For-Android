@@ -569,7 +569,6 @@ const val DISCOVER_APPEND_RAIL_COUNT = 5
 const val DISCOVER_MAX_NON_STICKY_RAILS = 25
 
 private const val TAG = "DiscoverFeed"
-private const val DISCOVER_NETWORK_CONCURRENCY = 4
 private const val DISCOVER_QUERY_PAGE_SIZE = 20
 private const val MAX_RAIL_ATTEMPTS = 3
 private const val RETRY_BASE_DELAY_MILLIS = 350L

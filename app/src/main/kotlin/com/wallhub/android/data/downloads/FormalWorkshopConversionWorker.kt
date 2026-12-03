@@ -734,14 +734,6 @@ internal class FormalWorkshopConversionWorker(
             .apply { detail?.takeIf(String::isNotBlank)?.let { put("detail", it.take(MAX_FAILURE_DETAIL_LENGTH)) } }
             .toString()
 
-    private fun stableFailureCode(message: String): String =
-        when {
-            message.contains("format", ignoreCase = true) || message.contains("0xffffffff", ignoreCase = true) -> "format_limit"
-            message.contains("space", ignoreCase = true) || message.contains("storage", ignoreCase = true) -> "insufficient_space"
-            message.contains("source", ignoreCase = true) || message.contains("package", ignoreCase = true) -> "source_invalid"
-            else -> "conversion_failed"
-        }
-
     private suspend fun update(
         previous: FormalTaskRecordEntity,
         status: DownloadStatus = previous.status.toDownloadStatus(),

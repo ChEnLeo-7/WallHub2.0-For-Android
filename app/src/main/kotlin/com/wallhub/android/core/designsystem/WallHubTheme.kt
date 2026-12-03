@@ -413,7 +413,6 @@ private tailrec fun Context.findActivity(): Activity? =
         else -> null
     }
 
-private const val MONET_CONTRAST_LEVEL = 0.0
 private const val DEFAULT_CUSTOM_MONET_SEED_HEX = "#5B5B5B"
 private val MONOCHROME_SEED = Color(0xFF5B5B5B)
 private val MONET_FALLBACK_SEED = Color(0xFF2B6CB0)

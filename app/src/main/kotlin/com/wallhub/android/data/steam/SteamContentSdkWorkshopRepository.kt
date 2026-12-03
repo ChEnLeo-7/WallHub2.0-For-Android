@@ -127,7 +127,6 @@ internal class SteamContentSdkWorkshopRepository
                     workshopId = change.key.itemId,
                 )
             }
-        private val accountPublicDetailsReader = publicDetailsReader(engine, gateway)
         private val anonymousPublicDetailsReader = publicDetailsReader(anonymousEngine, anonymousGateway)
 
         private fun publicDetailsReader(

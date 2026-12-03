@@ -489,9 +489,6 @@ internal class FormalDownloadRunner
             }
         }
 
-        private companion object {
-            private const val PAUSE_POLL_INTERVAL_MS = 250L
-        }
     }
 
 /**

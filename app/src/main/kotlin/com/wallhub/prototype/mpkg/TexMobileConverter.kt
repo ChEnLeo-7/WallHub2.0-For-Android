@@ -688,11 +688,6 @@ object TexMobileConverter {
         }
     }
 
-    private fun isSafeColorTexturePath(path: String): Boolean {
-        val tokens = path.substringAfterLast('/').substringBeforeLast('.').lowercase().split(Regex("[^a-z0-9]+"))
-        return tokens.none { it in UNSAFE_TEXTURE_SEMANTIC_TOKENS } && tokens.any { it in SAFE_COLOR_TEXTURE_TOKENS }
-    }
-
     internal fun classifyRuntimeDesktopFamily(source: ByteArray): TexRuntimeDesktopFamily? =
         runCatching { classifyRuntimeDesktopFamily(ByteCursor(source)) }.getOrNull()
 
@@ -2860,8 +2855,6 @@ internal const val MIN_RESOURCE_PIPELINE_WEIGHT_BYTES = 1024L * 1024L
 private const val COMPATIBILITY_MAX_DIMENSION = 2048
 private const val MAX_IMAGE_DECODE_PIXELS = 48L * 1024 * 1024
 private val STATIC_PNG_JPEG_FORMATS = setOf(2, 13)
-private val SAFE_COLOR_TEXTURE_TOKENS = setOf("background", "wallpaper", "backdrop", "scene", "color", "albedo", "diffuse")
-private val UNSAFE_TEXTURE_SEMANTIC_TOKENS = setOf("normal", "norm", "nrm", "mask", "roughness", "metallic", "height", "depth", "specular", "ao", "alpha")
 private const val MAX_ETC2_PIXELS = 48L * 1024 * 1024
 private const val MAX_ETC2_TILE_WORKING_BYTES = 64L * 1024 * 1024
 private val CONVERTIBLE_STATIC_FORMATS = setOf(TEX_FORMAT_RGBA8888, TEX_FORMAT_DXT1, TEX_FORMAT_DXT3, TEX_FORMAT_DXT5, TEX_FORMAT_RG88, TEX_FORMAT_R8)
