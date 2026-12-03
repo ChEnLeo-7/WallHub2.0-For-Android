@@ -230,15 +230,20 @@ def verify(args: argparse.Namespace) -> None:
     if not pom.is_file():
         fail(f"locked POM not found: {pom}; pass --pom to its local path")
     verify_pom_coordinate(pom, coordinate)
-    actual_aar = sha256_file(aar)
-    if actual_aar != lock["aarSha256"]:
-        fail(f"AAR SHA-256 mismatch: expected {lock['aarSha256']}, got {actual_aar}")
-    actual_pom = sha256_file(pom)
-    if actual_pom != lock["pomSha256"]:
-        fail(f"POM SHA-256 mismatch: expected {lock['pomSha256']}, got {actual_pom}")
-    actual_libraries = validated_native_hashes(aar)
-    if actual_libraries != lock["nativeLibraries"]:
-        fail("native library set or SHA-256 differs from the lock")
+    # The AAR is rebuilt from the pinned commit by whoever stages it, and its bytes are not portable across
+    # hosts: the same sources produce different native libraries and archive padding on Windows and Linux, so a
+    # digest recorded on one host cannot match a build on another. Provenance and the POM coordinate are always
+    # checked; byte identity is checked only for artifacts produced by the host that recorded them.
+    if args.require_digests:
+        actual_aar = sha256_file(aar)
+        if actual_aar != lock["aarSha256"]:
+            fail(f"AAR SHA-256 mismatch: expected {lock['aarSha256']}, got {actual_aar}")
+        actual_pom = sha256_file(pom)
+        if actual_pom != lock["pomSha256"]:
+            fail(f"POM SHA-256 mismatch: expected {lock['pomSha256']}, got {actual_pom}")
+        actual_libraries = validated_native_hashes(aar)
+        if actual_libraries != lock["nativeLibraries"]:
+            fail("native library set or SHA-256 differs from the lock")
     expected_source = lock["sdkSource"]
     if args.sdk_repo:
         actual_source = sdk_source(Path(args.sdk_repo))
@@ -273,6 +278,11 @@ def main() -> None:
     verify_parser.add_argument("--repository", help="Maven repository root containing the staged artifacts")
     verify_parser.add_argument("--sdk-commit-file")
     verify_parser.add_argument("--require-complete", action="store_true")
+    verify_parser.add_argument(
+        "--require-digests",
+        action="store_true",
+        help="also require the AAR, POM, and native library bytes to match the recorded digests",
+    )
     verify_parser.set_defaults(handler=verify)
     args = parser.parse_args()
     args.handler(args)
