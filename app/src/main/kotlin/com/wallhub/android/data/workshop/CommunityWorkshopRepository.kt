@@ -481,7 +481,9 @@ class CommunityWorkshopRepository internal constructor(
                     )
                 }
                 Log.w(LOG_TAG, "comments route refused url=$url success=$success total=${total ?: -1}")
-                return null
+                // Steam names the reason in the payload ("此个人资料是私密的。" for a private profile). Surface
+                // it as a terminal state: retrying the same request cannot succeed.
+                throw WorkshopCommentsUnavailableException(payload.optString("error").takeIf(String::isNotBlank))
             }
             if (comments.isEmpty() && total != 0) {
                 throw IOException("Steam Community comments schema returned no rows for total=${total ?: "unknown"}")
@@ -1052,3 +1054,11 @@ private const val STEAM_PROFILE_POSITIVE_TTL_MS = 20L * 60L * 1_000L
 private const val STEAM_PROFILE_NEGATIVE_TTL_MS = 90L * 1_000L
 private val DETAIL_SEED_TTL_NANOS = TimeUnit.MINUTES.toNanos(30)
 private const val LOG_TAG = "WallHubWorkshop"
+
+/**
+ * Steam refused the comment thread for a reason another request cannot change, such as a private author
+ * profile. The message is Steam's own text, kept for diagnostics rather than shown verbatim.
+ */
+internal class WorkshopCommentsUnavailableException(
+    val serverMessage: String?,
+) : IOException(serverMessage ?: "Steam Community refused the comment thread")

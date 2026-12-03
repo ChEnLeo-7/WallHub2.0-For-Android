@@ -220,8 +220,15 @@ internal fun DetailCommentsPage(
                                 // `error`, so this frame can see null. Crash on it and the whole screen dies
                                 // exactly when the player taps 重试.
                                 title = error?.resolve() ?: stringResource(R.string.detail_comments_load_failed),
-                                actionLabel = stringResource(R.string.detail_retry),
-                                onAction = onRetry,
+                                // Only a transport/parse failure is worth another attempt; a refused thread
+                                // (private profile, comments disabled) would fail the same way.
+                                actionLabel =
+                                    if (error.isRetryableCommentFailure()) {
+                                        stringResource(R.string.detail_retry)
+                                    } else {
+                                        null
+                                    },
+                                onAction = onRetry.takeIf { error.isRetryableCommentFailure() },
                             )
                         }
 
@@ -582,3 +589,7 @@ private fun WorkshopCommentItem(
         }
     }
 }
+
+/** A refused thread reports its own resource; anything else could be transient. */
+private fun DetailUiText?.isRetryableCommentFailure(): Boolean =
+    this !is DetailUiText.Resource || resourceId == R.string.detail_comments_load_failed

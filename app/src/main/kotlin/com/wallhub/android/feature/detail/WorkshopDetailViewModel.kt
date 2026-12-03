@@ -535,13 +535,28 @@ class WorkshopDetailViewModel
                                 COMMENTS_LOG_TAG,
                                 "comments failed workshopId=$workshopId start=$start: ${error.javaClass.simpleName}: ${error.message}",
                             )
+                            // A refused thread (private profile, disabled comments) cannot be fixed by asking
+                            // again, so it gets its own text and no retry action.
+                            val refused = error as? WorkshopCommentsUnavailableException
+                            val privateProfile =
+                                refused?.serverMessage?.let {
+                                    it.contains("私密") || it.contains("private", ignoreCase = true)
+                                } ?: false
                             mutableState.value =
                                 completeCommentsRequest(mutableState.value, requestGeneration) {
                                     copy(
                                         isLoadingComments = false,
                                         isLoadingMoreComments = false,
                                         commentsError =
-                                            DetailUiText.Resource(R.string.detail_comments_load_failed),
+                                            DetailUiText.Resource(
+                                                if (privateProfile) {
+                                                    R.string.detail_comments_private_profile
+                                                } else if (refused != null) {
+                                                    R.string.detail_comments_unavailable
+                                                } else {
+                                                    R.string.detail_comments_load_failed
+                                                },
+                                            ),
                                     )
                                 }
                         }
