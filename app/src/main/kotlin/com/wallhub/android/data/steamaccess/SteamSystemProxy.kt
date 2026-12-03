@@ -46,6 +46,12 @@ internal fun resolveSteamSystemProxy(
                 else -> selected.single().toSteamProxySelection()
             }
     }
+    // A selector that answers "nothing" for every target is describing a direct connection, not an
+    // unreadable proxy. Treating it as ambiguous made every Steam request throw, and it also kept the
+    // anti-blocking gate from ever running because that gate only starts from a Direct baseline.
+    if (selections.all { it.failure == SteamProxyAmbiguity.EmptySelection }) {
+        return SteamSystemProxy.Absent
+    }
     selections.firstOrNull { it.failure != null }?.let { failed ->
         return SteamSystemProxy.Ambiguous(requireNotNull(failed.failure))
     }

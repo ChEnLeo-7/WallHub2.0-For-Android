@@ -46,14 +46,14 @@ map, which becomes `DNS_FAILURE`. On a gateway-proxied network the working resol
 the app's own DoH endpoints may be unreachable or unable to answer for Steam hosts. The enhanced plane then
 declares DNS failure without ever trying the resolver the baseline already used successfully.
 
-### 5. [Medium] The enhanced plane bypasses the gateway's fake-IP mapping
+### 5. [Medium] The web verification plane bypasses the gateway's fake-IP mapping
 
-`SteamLoopbackTlsBridge.kt:133-156` dials addresses from `enhancedAddresses`, which come from DoH
-(`SteamAccessManager.kt:1050`), and `connectDirect` (`:400-412`) connects to those addresses verbatim. With a
-soft-router proxy that routes by fake-IP destination, real addresses resolved by DoH can be handed to the
-ISP path that the proxy was meant to avoid. The baseline would have used the gateway mapping and worked; the
-enhanced fallback fails, and the plan records `ENHANCED_PATH_UNAVAILABLE` rather than returning to the
-baseline.
+Correction after tracing further: the CDN plane already mixes both resolvers (`SteamAccessManager.kt:645-674`
+feeds `selectSteamCandidates(system, resolved, …)`), so it does use the gateway's answers. Only the *web*
+verification resolve is DoH-only (`SteamAccessManager.kt:1050-1062`), and `SteamLoopbackTlsBridge.kt:133-156`
+dials exactly what that produced. On a soft router that routes by fake-IP destination, a DoH-resolved real
+address can therefore be handed to the path the proxy was meant to avoid, while the baseline mapping would
+have worked.
 
 ### 6. [Medium] IPv6 ULA addresses are rejected, IPv4 fake-IP is not
 
@@ -69,6 +69,22 @@ Because `198.18/15` passes (`:612`), a local gateway can steer the bridge to an 
 That is acceptable for the user's own router, but the function name promises more than it checks; the
 guarantee really comes from the TLS identity check on the other side.
 
+## Fixes applied (source only, not built)
+
+- **Finding 1** — `SteamSystemProxy.kt`: when every target answers with an empty selection, the result is
+  now `Absent` (direct) instead of `Ambiguous`. Mixed empty/present targets and multiple proxies stay
+  ambiguous, so the fail-closed behaviour is kept where it is warranted. This also makes the probe and plan
+  paths agree, which closes finding 3.
+- **Finding 2** — `SteamAccessManager.kt` `onLost`: re-reads `connectivityManager.activeNetwork` instead of
+  publishing `null`, so losing a VPN no longer depends on a second `onAvailable` delivery.
+- **Finding 4** — `SteamAccessManager.kt` `verifyEnhancedPath`: when DoH returns no address, the verify host
+  is resolved through `Dns.SYSTEM` before declaring `DNS_FAILURE`, matching how the CDN plane already mixes
+  both resolvers.
+- **Findings 5–7** — no code change. Finding 5 is narrowed above to the web verification plane; the CDN plane
+  already mixes resolvers. Finding 6 is a deliberate policy choice (IPv6 ULA is not treated as a routable
+  CDN address) and needs a product decision on IPv6 fake-IP, not a drive-by edit. Finding 7 is inherent to
+  trusting a local gateway and is covered by the TLS identity check.
+
 ## Open questions
 
 - Does the retry loop re-probe the baseline after `ENHANCED_PATH_UNAVAILABLE`, or does the degraded verdict
@@ -78,10 +94,12 @@ guarantee really comes from the TLS identity check on the other side.
 
 ## Verification
 
-Read-only: call chains from `SteamSystemProxy` through `SteamEgressPlanner` to `plannedSteamProxies`, and from
-`SteamLoopbackTlsBridge.connectDirect` through `enhancedAddresses` to `SteamAccessDohResolver`. No device
-experiment in this pass, and no test suite run; the previous device measurements in
-`docs/streaming-bandwidth.md` are unrelated to these code paths.
+Read-only review: call chains from `SteamSystemProxy` through `SteamEgressPlanner` to `plannedSteamProxies`,
+and from `SteamLoopbackTlsBridge.connectDirect` through `enhancedAddresses` to `SteamAccessDohResolver`.
+
+The three fixes above were written but **not compiled and not tested** (the request was source-only). Treat
+them as unverified until `:app:assembleRelease` and a device run on a gateway-proxied network confirm them.
+The previous device measurements in `docs/streaming-bandwidth.md` are unrelated to these code paths.
 
 ## Summary
 

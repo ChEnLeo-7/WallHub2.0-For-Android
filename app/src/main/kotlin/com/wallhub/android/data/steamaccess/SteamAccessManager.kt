@@ -235,7 +235,11 @@ class SteamAccessManager
                     override fun onAvailable(network: Network) = networkChanged(network)
 
                     override fun onLost(network: Network) {
-                        if (activeNetwork == network) networkChanged(null)
+                        // Re-read the default network instead of publishing "offline": when the lost network is
+                        // a VPN, the underlying network is already the default again, and waiting for a second
+                        // onAvailable left the process on the offline plan when a stack only reports a network
+                        // once.
+                        if (activeNetwork == network) networkChanged(connectivityManager.activeNetwork)
                     }
 
                     override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
@@ -1059,7 +1063,18 @@ class SteamAccessManager
                         } catch (_: Throwable) {
                             emptyMap()
                         }
-                    val targets = bindSteamWebTargets(rules, resolved)
+                    // The app's DoH endpoints are not the only resolver on this network: a gateway that proxies
+                    // by domain answers through system DNS as well, and reporting DNS_FAILURE without asking it
+                    // declared the enhanced path unreachable on a network the baseline could already use.
+                    val effectiveResolved =
+                        resolved.ifEmpty {
+                            rules
+                                .map(SteamWebUpstreamRule::resolveAuthority)
+                                .associateWith { authority ->
+                                    runCatching { Dns.SYSTEM.lookup(authority) }.getOrDefault(emptyList())
+                                }.filterValues { addresses -> addresses.isNotEmpty() }
+                        }
+                    val targets = bindSteamWebTargets(rules, effectiveResolved)
                     if (targets.isEmpty()) {
                         return@withTimeoutOrNull SteamEnhancedPath.unreachable(
                             SteamEnhancedPathStage.DNS_FAILURE,
