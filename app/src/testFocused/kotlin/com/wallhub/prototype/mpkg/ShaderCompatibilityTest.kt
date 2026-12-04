@@ -3,6 +3,7 @@ package com.wallhub.prototype.mpkg
 import java.util.concurrent.CancellationException
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 import org.junit.Test
 
 class ShaderCompatibilityTest {
@@ -138,5 +139,23 @@ class ShaderCompatibilityTest {
             }
         }
         assertEquals(4, checks)
+    }
+
+    @Test
+    fun `swizzle assignment right hand side promotes vector integer arithmetic`() {
+        // The X-Ray vertex shader keeps `pointer * 2 - 1` inside a constructor argument of a swizzle
+        // assignment; GLSL ES rejects the integer operands, so the pass is dropped on the device and the
+        // pointer effect never appears.
+        val source =
+            """
+            varying vec4 v_PointerUV;
+            uniform mat4 g_EffectTextureProjectionMatrixInverse;
+            vec2 pointer = g_PointerPosition;
+            v_PointerUV.xyz = mul(vec4(pointer * 2 - 1, 0.0, 1.0), g_EffectTextureProjectionMatrixInverse).xyw;
+            """.trimIndent()
+
+        val rewritten = ShaderCompatibility.rewrite(source)
+
+        assertTrue(rewritten.contains("pointer * 2.0 - 1.0"), rewritten)
     }
 }

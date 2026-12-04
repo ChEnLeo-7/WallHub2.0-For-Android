@@ -1112,6 +1112,13 @@ object ShaderCompatibility {
         Regex("""(?<![A-Za-z0-9_])vec[234]\s+([A-Za-z_][A-Za-z0-9_]*)\s*=(?!=)""")
     private val vectorComponentCompoundAssignment =
         Regex("""(?<![A-Za-z0-9_])([A-Za-z_][A-Za-z0-9_]*)\.[A-Za-z_][A-Za-z0-9_]*\s*[+\-*/]=(?!=)""")
+    /**
+     * Simple swizzle assignments (.xyz = ...) are a float context too, and they are where effects such as
+     * the X-Ray pointer math keep integer literals that GLSL ES rejects. Only the RHS is promoted, and only
+     * when the receiver is a declared vector, so integer variables and control flow stay untouched.
+     */
+    private val vectorSwizzleAssignment =
+        Regex("""(?<![A-Za-z0-9_])([A-Za-z_][A-Za-z0-9_]*)\.[xyzwrgba]{1,4}\s*=(?!=)""")
     private val floatDeclaration =
         Regex("""(?:uniform\s+|attribute\s+|varying\s+|const\s+)?float\s+([A-Za-z_][A-Za-z0-9_]*)""")
     private val floatFunctionDeclaration =
@@ -1239,6 +1246,7 @@ object ShaderCompatibility {
             sequenceOf(
                 typedVectorAssignment.findAll(codeMask).map { match -> match to true },
                 vectorComponentCompoundAssignment.findAll(codeMask).map { match -> match to false },
+                vectorSwizzleAssignment.findAll(codeMask).map { match -> match to false },
             ).flatten().sortedBy { (match, _) -> match.range.first }
         val output = StringBuilder(source.length)
         var cursor = 0
