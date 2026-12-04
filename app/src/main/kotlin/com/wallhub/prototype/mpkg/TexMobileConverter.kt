@@ -1822,7 +1822,9 @@ object TexMobileConverter {
             imageWidth = width,
             imageHeight = height,
             imageFormat = imageFormat,
-            isMp4 = isMp4,
+            // The header field after imageFormat is set for conditioned images too; the recovered payload is a
+            // PNG/JPEG signature scan, so it is never an ISO-BMFF video.
+            isMp4 = false,
             container = container,
             mipmapCount = 1,
             baseWidth = width,
