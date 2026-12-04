@@ -426,24 +426,41 @@ object WorkshopConverter {
                                 putEntry(MpkgInputEntry(entry.path, FileSlicePayload(scenePackage, entry.offset, entry.length)))
                             }
                             ResourceStrategy.CONVERT_TO_ETC2_RGBA8_LZ4 -> {
-                                require(
-                                    route == TexEntryRoute.CONVERT_IMAGE_TO_ETC2 ||
-                                        route == TexEntryRoute.CONVERT_IN_MEMORY ||
-                                        route == TexEntryRoute.UNSUPPORTED_RESOURCE_BUDGET,
-                                ) { "Planned ETC2 strategy is incompatible with ${entry.path}" }
+                                // The plan may force ETC2 for a static raw payload that the entry route classifies
+                                // as a retained desktop format, so both encoders are tried: image-backed entries go
+                                // through the region decoder, static payloads through the strip encoder.
                                 val transformed = File(transformedDirectory, "$index-etc2.tex")
                                 val request = checkpointRequest(entry, strategy, sourceSha256)
                                 val reused = resourceCheckpoint?.reuse(request)?.takeIf(::isVerifiedTexture)
                                 var failureReason: String? = null
                                 val product =
                                     reused ?: run {
+                                        val imageResult =
+                                            TexMobileConverter.convertToEtc2File(
+                                                scenePackage,
+                                                entry.offset,
+                                                entry.length,
+                                                transformed,
+                                                checkCancellation,
+                                            )
                                         val result =
-                                            if (route == TexEntryRoute.CONVERT_IMAGE_TO_ETC2) {
-                                                TexMobileConverter.convertToEtc2File(scenePackage, entry.offset, entry.length, transformed, checkCancellation)
+                                            if (imageResult.converted) {
+                                                imageResult
                                             } else {
-                                                TexMobileConverter.convertStaticToEtc2File(scenePackage, entry.offset, entry.length, transformed, checkCancellation)
+                                                TexMobileConverter.convertStaticToEtc2File(
+                                                    scenePackage,
+                                                    entry.offset,
+                                                    entry.length,
+                                                    transformed,
+                                                    checkCancellation,
+                                                )
                                             }
-                                        failureReason = if (result.converted) null else result.reason
+                                        failureReason =
+                                            if (result.converted) {
+                                                null
+                                            } else {
+                                                "${imageResult.reason}; ${result.reason}"
+                                            }
                                         transformed.takeIf { result.converted && isVerifiedTexture(it) }
                                             ?.let { checkpointProduct(request, it) }
                                     }
