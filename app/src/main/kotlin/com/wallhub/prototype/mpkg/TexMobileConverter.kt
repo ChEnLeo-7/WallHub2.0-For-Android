@@ -349,7 +349,6 @@ object TexMobileConverter {
         }.getOrElse { error ->
             outputFile.delete()
             if (error is CancellationException || error is IOException) throw error
-            android.util.Log.w("WallHubTex", "static ETC2 failed: ${error.message}")
             TexFileConversionResult(false, error.message ?: error.javaClass.simpleName)
         }
 
@@ -1044,17 +1043,7 @@ object TexMobileConverter {
                         } else {
                             TexEntryRoute.UNSUPPORTED_RESOURCE_BUDGET
                         }
-                    else -> {
-                        android.util.Log.w(
-                            "WallHubTex",
-                            "unsupported entry: fmt=${metadata.format} imageFormat=${metadata.imageFormat} " +
-                                "base=${metadata.baseWidth}x${metadata.baseHeight} " +
-                                "image=${metadata.imageWidth}x${metadata.imageHeight} " +
-                                "mips=${metadata.mipmapCount} compressed=${metadata.baseCompressed} " +
-                                "animTail=${metadata.animationTailLength} flags=${metadata.flags}",
-                        )
-                        TexEntryRoute.UNSUPPORTED
-                    }
+                    else -> TexEntryRoute.UNSUPPORTED
                 }
             val decodedRgbaBytes =
                 if (route == TexEntryRoute.CONVERT_IMAGE_TO_ETC2) {
@@ -1788,6 +1777,126 @@ object TexMobileConverter {
         return output
     }
 
+    private val PNG_SIGNATURE = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
+    private val JPEG_SIGNATURE = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte())
+
+    /**
+     * Recovers an image-backed TEX whose payload is `{"condition":...}` JSON followed by PNG/JPEG data.
+     *
+     * Wallpaper Engine's mobile exporter decodes these conditioned images and re-encodes them as ETC2; the payload
+     * has no numeric mip grid, so the regular parser cannot describe it.
+     */
+    private fun readConditionedImageMetadata(
+        sourceFile: File,
+        offset: Long,
+        length: Long,
+        format: Int,
+        flags: Int,
+        unknown: Int,
+        container: String,
+        imageFormat: Int,
+        isMp4: Boolean,
+    ): TexEntryMetadata {
+        require(length in 1..MAX_EMBEDDED_IMAGE_BYTES) { "Conditioned TEX payload exceeds the bounded size" }
+        require(length <= Int.MAX_VALUE.toLong()) { "Conditioned TEX payload is too large" }
+        val bytes = ByteArray(length.toInt())
+        RandomAccessFile(sourceFile, "r").use { input ->
+            input.seek(offset)
+            input.readFully(bytes)
+        }
+        val imageStart = findEmbeddedImageStart(bytes)
+        require(imageStart >= 0) { "Conditioned TEX has no embedded image" }
+        val dimensions = readEmbeddedImageDimensions(bytes, imageStart)
+        require(dimensions != null) { "Unsupported conditioned TEX image" }
+        val (width, height) = dimensions
+        require(width > 0 && height > 0) { "Invalid conditioned TEX image dimensions" }
+        val payloadStart = offset + imageStart
+        val payloadLength = length - imageStart
+        val stored = payloadLength.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        return TexEntryMetadata(
+            format = format,
+            flags = flags,
+            unknown = unknown,
+            textureWidth = width,
+            textureHeight = height,
+            imageWidth = width,
+            imageHeight = height,
+            imageFormat = imageFormat,
+            isMp4 = isMp4,
+            container = container,
+            mipmapCount = 1,
+            baseWidth = width,
+            baseHeight = height,
+            baseCompressed = false,
+            baseDecompressedSize = 0,
+            baseStoredSize = stored,
+            payloadStart = payloadStart,
+            payloadLength = payloadLength,
+            mipmaps = listOf(TexMipmapMetadata(width, height, false, 0, stored, payloadStart)),
+            animationTailStart = offset + length,
+            animationTailLength = 0L,
+            hasVerifiedAnimationTail = false,
+        )
+    }
+
+    private fun findEmbeddedImageStart(bytes: ByteArray): Int {
+        for (index in 0..(bytes.size - PNG_SIGNATURE.size)) {
+            if (matchesAt(bytes, index, PNG_SIGNATURE)) return index
+        }
+        for (index in 0..(bytes.size - JPEG_SIGNATURE.size)) {
+            if (matchesAt(bytes, index, JPEG_SIGNATURE)) return index
+        }
+        return -1
+    }
+
+    private fun matchesAt(
+        bytes: ByteArray,
+        index: Int,
+        signature: ByteArray,
+    ): Boolean {
+        if (index + signature.size > bytes.size) return false
+        for (i in signature.indices) {
+            if (bytes[index + i] != signature[i]) return false
+        }
+        return true
+    }
+
+    private fun readEmbeddedImageDimensions(
+        bytes: ByteArray,
+        start: Int,
+    ): Pair<Int, Int>? {
+        if (matchesAt(bytes, start, PNG_SIGNATURE) && start + 24 <= bytes.size) {
+            val width = readBigEndianInt(bytes, start + 16)
+            val height = readBigEndianInt(bytes, start + 20)
+            return width to height
+        }
+        var index = start + 2
+        while (index + 9 <= bytes.size) {
+            if ((bytes[index].toInt() and 0xFF) != 0xFF) {
+                index += 1
+                continue
+            }
+            val marker = bytes[index + 1].toInt() and 0xFF
+            if (marker in 0xC0..0xC3) {
+                val height = ((bytes[index + 5].toInt() and 0xFF) shl 8) or (bytes[index + 6].toInt() and 0xFF)
+                val width = ((bytes[index + 7].toInt() and 0xFF) shl 8) or (bytes[index + 8].toInt() and 0xFF)
+                return width to height
+            }
+            if (index + 4 > bytes.size) return null
+            val segmentLength = ((bytes[index + 2].toInt() and 0xFF) shl 8) or (bytes[index + 3].toInt() and 0xFF)
+            index += 2 + segmentLength.coerceAtLeast(2)
+        }
+        return null
+    }
+
+    private fun readBigEndianInt(
+        bytes: ByteArray,
+        index: Int,
+    ): Int =
+        ((bytes[index].toInt() and 0xFF) shl 24) or
+            ((bytes[index + 1].toInt() and 0xFF) shl 16) or
+            ((bytes[index + 2].toInt() and 0xFF) shl 8) or
+            (bytes[index + 3].toInt() and 0xFF)
     private fun readTexEntryMetadata(
         sourceFile: File,
         offset: Long,
@@ -1835,7 +1944,26 @@ object TexMobileConverter {
             repeat(mipCount) { index ->
                 val width = input.readBoundedIntLe(end)
                 val height = input.readBoundedIntLe(end)
-                require(width > 0 && height > 0) { "Invalid TEX mipmap dimensions" }
+                if (width <= 0 || height <= 0) {
+                    // Conditioned image container: a TEXB0004 entry with imageFormat >= 0 may carry a JSON
+                    // descriptor ({"condition":...}) followed by the real PNG/JPEG payload instead of a mip
+                    // grid. The official resource compiler decodes that image, so recover it from the payload
+                    // rather than treating the texture as unsupported.
+                    if (imageFormat >= 0) {
+                        return readConditionedImageMetadata(
+                            sourceFile = sourceFile,
+                            offset = offset,
+                            length = length,
+                            format = format,
+                            flags = flags,
+                            unknown = unknown,
+                            container = container,
+                            imageFormat = imageFormat,
+                            isMp4 = isMp4,
+                        )
+                    }
+                    require(false) { "Invalid TEX mipmap dimensions" }
+                }
                 var compressed = false
                 var decompressedSize = 0
                 val storedSize =
