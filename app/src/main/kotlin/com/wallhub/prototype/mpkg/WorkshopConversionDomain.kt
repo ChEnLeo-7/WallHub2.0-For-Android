@@ -406,16 +406,31 @@ internal object WorkshopConversionPlanner {
         if (semantic != TextureSemantic.COLOR) {
             return when {
                 decision.verifiedLosslessRgba -> ResourceStrategy.RETAIN_VERIFIED_MOBILE to "verified_lossless_rgba_retained"
-                decision.route == TexEntryRoute.CONVERT_IMAGE_TO_ETC2 && decision.rgbaConversionFitsMemoryBudget ->
+                semantic == TextureSemantic.DATA ->
+                    when (decision.route) {
+                        TexEntryRoute.CONVERT_IMAGE_TO_ETC2,
+                        TexEntryRoute.CONVERT_ANIMATED_IMAGE_TO_RGBA,
+                        TexEntryRoute.CONVERT_IN_MEMORY,
+                        -> ResourceStrategy.CONVERT_TO_RGBA8888_LZ4 to "semantic_texture_lossless_rgba"
+                        else -> ResourceStrategy.PASSTHROUGH_WITH_WARNING to "tex_passthrough_semantic_requires_lossless_rgba"
+                    }
+                // Unknown semantic textures are visual artwork in practice. Converting them keeps the official
+                // behaviour; a passthrough would ship a desktop-only pixel format that mobile GPUs cannot sample.
+                decision.format in setOf(8, 9) ->
                     ResourceStrategy.CONVERT_TO_RGBA8888_LZ4 to "semantic_texture_lossless_rgba"
-                decision.route in setOf(TexEntryRoute.CONVERT_ANIMATED_IMAGE_TO_RGBA, TexEntryRoute.CONVERT_IN_MEMORY) ->
+                decision.route in
+                    setOf(
+                        TexEntryRoute.CONVERT_IMAGE_TO_ETC2,
+                        TexEntryRoute.CONVERT_IN_MEMORY,
+                        TexEntryRoute.UNSUPPORTED_RESOURCE_BUDGET,
+                    ) -> ResourceStrategy.CONVERT_TO_ETC2_RGBA8_LZ4 to "semantic_texture_etc2"
+                decision.route == TexEntryRoute.CONVERT_ANIMATED_IMAGE_TO_RGBA ->
                     ResourceStrategy.CONVERT_TO_RGBA8888_LZ4 to "semantic_texture_lossless_rgba"
                 else ->
                     ResourceStrategy.PASSTHROUGH_WITH_WARNING to
-                        when {
-                            decision.route == TexEntryRoute.UNSUPPORTED_RESOURCE_BUDGET -> "tex_passthrough_resource_budget_exceeded"
-                            decision.route == TexEntryRoute.UNSUPPORTED_VIDEO -> "tex_passthrough_unsupported_video"
-                            decision.route == TexEntryRoute.UNSUPPORTED ->
+                        when (decision.route) {
+                            TexEntryRoute.UNSUPPORTED_VIDEO -> "tex_passthrough_unsupported_video"
+                            TexEntryRoute.UNSUPPORTED ->
                                 if (entry.length > LEGACY_BALANCED_TEXTURE_INPUT_BYTES) {
                                     "tex_passthrough_resource_budget_exceeded"
                                 } else {
@@ -432,23 +447,22 @@ internal object WorkshopConversionPlanner {
             -> ResourceStrategy.RETAIN_VERIFIED_MOBILE to "verified_mobile_payload_retained"
             TexEntryRoute.RETAIN_VERIFIED_RUNTIME_DESKTOP ->
                 ResourceStrategy.RETAIN_VERIFIED_RUNTIME_DESKTOP to "verified_runtime_desktop_payload_retained"
-            TexEntryRoute.CONVERT_IMAGE_TO_ETC2 ->
-                when {
-                    policy.losslessVisuals ->
-                        ResourceStrategy.CONVERT_TO_RGBA8888_LZ4 to "extreme_lossless_visuals"
-                    device.supportsEtc2 && policy.textureReduction > 1 ->
-                        ResourceStrategy.DOWNSAMPLE_TO_ETC2 to "official_texture_reduction_${policy.textureReduction}x_etc2"
-                    device.supportsEtc2 ->
-                        ResourceStrategy.CONVERT_TO_ETC2_RGBA8_LZ4 to "official_high_quality_etc2"
-                    decision.rgbaConversionFitsMemoryBudget ->
-                        ResourceStrategy.CONVERT_TO_RGBA8888_LZ4 to "etc2_unavailable_rgba_fallback"
-                    else -> ResourceStrategy.PASSTHROUGH_WITH_WARNING to "tex_passthrough_resource_budget_exceeded"
-                }
-            TexEntryRoute.CONVERT_ANIMATED_IMAGE_TO_RGBA,
+            // The official exporter always re-encodes to ETC2, including oversized and non-block-aligned sources:
+            // the encoder pads to 4x4 blocks and processes large textures in tiles. Follow that instead of falling
+            // back to a desktop-format passthrough, which renders as missing or garbled artwork on Android.
+            TexEntryRoute.CONVERT_IMAGE_TO_ETC2,
             TexEntryRoute.CONVERT_IN_MEMORY,
-            -> ResourceStrategy.CONVERT_TO_RGBA8888_LZ4 to "texture_requires_rgba8888_lz4"
-            TexEntryRoute.UNSUPPORTED_RESOURCE_BUDGET ->
-                ResourceStrategy.PASSTHROUGH_WITH_WARNING to "tex_passthrough_resource_budget_exceeded"
+            TexEntryRoute.UNSUPPORTED_RESOURCE_BUDGET,
+            -> when {
+                decision.format in setOf(8, 9) ->
+                    ResourceStrategy.CONVERT_TO_RGBA8888_LZ4 to "texture_requires_rgba8888_lz4"
+                policy.losslessVisuals -> ResourceStrategy.CONVERT_TO_RGBA8888_LZ4 to "extreme_lossless_visuals"
+                policy.textureReduction > 1 && decision.boundedStaticPngOrJpeg ->
+                    ResourceStrategy.DOWNSAMPLE_TO_ETC2 to "official_texture_reduction_${policy.textureReduction}x_etc2"
+                else -> ResourceStrategy.CONVERT_TO_ETC2_RGBA8_LZ4 to "official_high_quality_etc2"
+            }
+            TexEntryRoute.CONVERT_ANIMATED_IMAGE_TO_RGBA ->
+                ResourceStrategy.CONVERT_TO_RGBA8888_LZ4 to "texture_requires_rgba8888_lz4"
             TexEntryRoute.UNSUPPORTED_VIDEO ->
                 ResourceStrategy.PASSTHROUGH_WITH_WARNING to "tex_passthrough_unsupported_video"
             TexEntryRoute.UNSUPPORTED ->

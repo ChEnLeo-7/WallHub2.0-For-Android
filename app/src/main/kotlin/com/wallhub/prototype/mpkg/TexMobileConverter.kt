@@ -135,6 +135,7 @@ internal data class TexEntryDecision(
     val boundedStaticPngOrJpeg: Boolean = false,
     val verifiedLosslessRgba: Boolean = false,
     val runtimeDesktopFamily: TexRuntimeDesktopFamily? = null,
+    val format: Int? = null,
 )
 
 /**
@@ -951,6 +952,7 @@ object TexMobileConverter {
                         metadata.payloadLength in 1..MAX_EMBEDDED_IMAGE_BYTES &&
                         metadata.imageWidth.toLong() * metadata.imageHeight <= MAX_IMAGE_DECODE_PIXELS &&
                         hasPngOrJpegPayload(sourceFile, metadata),
+                format = metadata.format,
                 verifiedLosslessRgba =
                     route in setOf(TexEntryRoute.RETAIN_VERIFIED_MOBILE, TexEntryRoute.RETAIN_VERIFIED_ANIMATED_MOBILE) &&
                         metadata.format == TEX_FORMAT_RGBA8888,
