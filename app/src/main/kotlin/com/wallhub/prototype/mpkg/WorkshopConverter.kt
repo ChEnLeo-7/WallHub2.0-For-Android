@@ -639,15 +639,14 @@ object WorkshopConverter {
                                     val includeLimited =
                                         packaged.contains("#include") &&
                                             compileError.contains("no matching overloaded function")
+                                    // The verifier compiles without the material's combo defines, so an audio
+                                    // visualiser fails on unresolved combo macros here while the engine compiles it
+                                    // with its real combos. Replacing it with the flat fallback shader drops the
+                                    // spectrum animation, so keep the (promoted) shader and trust the engine.
                                     val audioVisualizer =
                                         entry.path.endsWith(".frag") && packaged.contains("g_AudioSpectrum")
                                     when {
-                                        audioVisualizer -> {
-                                            // A failed audio pass leaves the solid layer underneath visible as an opaque
-                                            // block. Swap in the built-in mobile-safe bars so the effect keeps working.
-                                            warn("shader_audio_fallback", entry.path)
-                                            packaged = ShaderCompileVerifier.audioBarFallbackFragment()
-                                        }
+                                        audioVisualizer -> Unit
                                         !includeLimited -> warn("shader_compile_failed", entry.path)
                                     }
                                 }
@@ -660,7 +659,7 @@ object WorkshopConverter {
                                 android.util.Log.i(
                                     "WallHubShader",
                                     "${entry.path} compiled=${compileError == null} " +
-                                        "repaired=$repairRounds fallback=${packaged.contains(ShaderCompileVerifier.AUDIO_FALLBACK_MARKER)} " +
+                                        "repaired=$repairRounds " +
                                         "error=${compileError?.lineSequence()?.firstOrNull().orEmpty()}",
                                 )
                                 checkCancellation()

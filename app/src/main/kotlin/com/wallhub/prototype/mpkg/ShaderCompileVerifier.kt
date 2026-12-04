@@ -193,39 +193,7 @@ internal object ShaderCompileVerifier {
     /** A fragment shader that contributes nothing, used when a rewritten audio effect cannot compile. */
     const val TRANSPARENT_STUB_MARKER = "// wallhub-transparent-stub"
 
-    const val AUDIO_FALLBACK_MARKER = "// wallhub-audio-bars-fallback"
-
-    /**
-     * Mobile-safe replacement for a workshop audio visualizer whose fragment shader the device rejects.
-     *
-     * The original effects routinely depend on desktop-only dialect and combos, and Wallpaper Engine drops the
-     * whole pass when one of its shaders fails, leaving the solid layer underneath visible as an opaque block.
-     * This implementation only uses the spectrum uniforms the engine always binds and plain GLSL ES 1.0, so the
-     * pass keeps rendering and the bars still react to audio.
-     */
-    fun audioBarFallbackFragment(): String =
-        listOf(
-            AUDIO_FALLBACK_MARKER,
-            "precision mediump float;",
-            "uniform sampler2D g_Texture0;",
-            "varying vec2 v_TexCoord;",
-            "uniform float g_AudioSpectrum32Left[32];",
-            "uniform float g_AudioSpectrum32Right[32];",
-            "void main() {",
-            "    float cell = 1.0 / 32.0;",
-            "    float w = max(0.30 * cell * 0.5, 0.001);",
-            "    float mask = 0.0;",
-            "    for (int i = 0; i < 32; i++) {",
-            "        float band = clamp((g_AudioSpectrum32Left[i] + g_AudioSpectrum32Right[i]) * 0.5, 0.0, 1.0);",
-            "        float bx = abs(v_TexCoord.x - (float(i) + 0.5) * cell);",
-            "        float barH = max(band * 0.35, 0.015);",
-            "        float barX = 1.0 - smoothstep(w - 0.004, w + 0.004, bx);",
-            "        float barY = smoothstep(1.0 - barH - 0.004, 1.0 - barH + 0.004, v_TexCoord.y);",
-            "        mask = max(mask, barX * barY);",
-            "    }",
-            "    gl_FragColor = vec4(vec3(1.0), mask * 0.95);",
-            "}",
-        ).joinToString("\n") + "\n"
+    
     fun transparentFragmentStub(): String =
         String.format(
             Locale.ROOT,
