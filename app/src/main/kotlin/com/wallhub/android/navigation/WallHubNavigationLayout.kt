@@ -161,13 +161,7 @@ internal fun WallHubAdaptiveNavigationLayout(
                     enabled = !homeContextMenuActive,
                     onExpandedChange = {},
                     onNavigateTo = onNavigateTo,
-                    onHomeReset = {
-                        if (currentTopLevelDestination == TopLevelDestination.HOME) {
-                            onHomeResetRequest()
-                        } else {
-                            onNavigateTo(TopLevelDestination.HOME)
-                        }
-                    },
+                    onHomeReset = { onHomeResetRequest() },
                 )
                     host(Modifier.weight(1f).fillMaxHeight(), false, true)
                 }
@@ -447,13 +441,7 @@ private fun WallHubPadNavigationSidebar(
             NavigationRailItem(
                 selected = selected,
                 enabled = enabled,
-                onClick = {
-                    if (destination == TopLevelDestination.HOME && currentDestination == TopLevelDestination.HOME) {
-                        onHomeReset()
-                    } else {
-                        onNavigateTo(destination)
-                    }
-                },
+                onClick = { onNavigateTo(destination) },
                 icon = {
                     Icon(
                         imageVector = if (selected) destination.selectedIcon else destination.icon,

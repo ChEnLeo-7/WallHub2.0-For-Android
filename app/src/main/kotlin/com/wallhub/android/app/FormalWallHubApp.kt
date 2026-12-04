@@ -222,11 +222,7 @@ fun FormalWallHubApp(
                     currentDestination = actualCurrentDestination,
                     selectedDestination = destination,
                 )
-            if (destination == TopLevelDestination.HOME && actualCurrentDestination == TopLevelDestination.HOME) {
-                homeScrollRequest += 1
-            } else {
-                navController.navigateToTopLevelDestination(destination)
-            }
+            navController.navigateToTopLevelDestination(destination)
         }
         PredictiveBackHandler(
             enabled = isTopLevelDestination && currentTopLevelDestination != TopLevelDestination.HOME,
@@ -264,7 +260,10 @@ fun FormalWallHubApp(
                         navController = navController,
                         homeScrollRequest = homeScrollRequest,
                         homeResetRequest = homeResetRequest,
-                        onHomeResetRequest = { homeScrollRequest += 1 },
+                        onHomeResetRequest = {
+                            navController.navigateToTopLevelDestination(TopLevelDestination.HOME)
+                            homeResetRequest += 1
+                        },
                         discoverRefreshRequest = discoverRefreshRequest,
                         fullscreenPlayback = fullscreenPlayback,
                         onFullscreenPlaybackChanged = { fullscreenPlayback = it },
