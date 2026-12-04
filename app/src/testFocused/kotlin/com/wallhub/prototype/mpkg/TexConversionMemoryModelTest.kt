@@ -102,9 +102,11 @@ class TexConversionMemoryModelTest {
                     ),
                 )
 
-            assertEquals(214_547_796L, aggregate)
+            // Image-backed ETC2 streams the source through a temporary file, so the aggregate estimate matches
+            // the bounded strip peak instead of counting the whole entry length.
+            assertEquals(72_482_816L, aggregate)
             assertEquals(72_482_816L, bounded)
-            assertTrue(aggregate > 160L * 1024L * 1024L)
+            assertTrue(aggregate < 160L * 1024L * 1024L)
             assertTrue(bounded < 160L * 1024L * 1024L)
         } finally {
             root.deleteRecursively()
@@ -135,7 +137,8 @@ class TexConversionMemoryModelTest {
                     ),
                 )
 
-            assertTrue(aggregate > 160L * 1024L * 1024L)
+            // Streaming image-backed ETC2: aggregate == bounded strip peak.
+            assertEquals(113_377_280L, aggregate)
             // max(48 MiB ETC2 output + 60 MiB strip, 48 MiB input + LZ4 max output + 8 MiB workspace)
             assertEquals(113_377_280L, bounded)
             assertTrue(bounded < 160L * 1024L * 1024L)

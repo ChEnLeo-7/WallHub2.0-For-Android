@@ -1308,10 +1308,25 @@ object TexMobileConverter {
                     val outputBytes = Math.multiplyExact(physicalWidth.toLong(), physicalHeight.toLong())
                     val stripPixels = Math.multiplyExact(physicalWidth.toLong(), min(ETC2_STRIP_HEIGHT, physicalHeight).toLong())
                     val stripManagedAndNative = Math.multiplyExact(stripPixels, ETC2_ESTIMATED_BYTES_PER_STRIP_PIXEL)
-                    maxOf(
-                        checkedSum(length, outputBytes, stripManagedAndNative, imageRgba),
-                        checkedSum(length, outputBytes, lz4MaximumOutputBytes(outputBytes), LZ4_HC_WORKSPACE_ALLOWANCE_BYTES),
-                    )
+                    // Image-backed static TEX entries are streamed through a temporary file: the image is copied
+                    // with a fixed buffer and decoded strip by strip, so the source entry never sits on the Java
+                    // heap. Only static desktop formats are decoded into a full RGBA buffer and need that estimate.
+                    val streamedImage =
+                        metadata.imageFormat >= 0 &&
+                            !metadata.baseCompressed &&
+                            !metadata.isMp4 &&
+                            metadata.flags and (TEX_FLAG_GIF or TEX_FLAG_VIDEO) == 0
+                    if (streamedImage) {
+                        maxOf(
+                            checkedSum(outputBytes, stripManagedAndNative, IMAGE_COPY_BUFFER_BYTES.toLong()),
+                            checkedSum(outputBytes, lz4MaximumOutputBytes(outputBytes), LZ4_HC_WORKSPACE_ALLOWANCE_BYTES),
+                        )
+                    } else {
+                        maxOf(
+                            checkedSum(length, outputBytes, stripManagedAndNative, imageRgba),
+                            checkedSum(length, outputBytes, lz4MaximumOutputBytes(outputBytes), LZ4_HC_WORKSPACE_ALLOWANCE_BYTES),
+                        )
+                    }
                 }
                 else -> MIN_RESOURCE_PIPELINE_WEIGHT_BYTES
             }
