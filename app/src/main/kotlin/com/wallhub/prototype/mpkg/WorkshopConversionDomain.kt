@@ -423,12 +423,7 @@ internal object WorkshopConversionPlanner {
                         TexEntryRoute.CONVERT_IMAGE_TO_ETC2,
                         TexEntryRoute.CONVERT_IN_MEMORY,
                         TexEntryRoute.UNSUPPORTED_RESOURCE_BUDGET,
-                    ) ->
-                    if (decision.boundedStaticPngOrJpeg) {
-                        ResourceStrategy.CONVERT_TO_ETC2_RGBA8_LZ4 to "semantic_texture_etc2"
-                    } else {
-                        ResourceStrategy.CONVERT_TO_RGBA8888_LZ4 to "semantic_texture_lossless_rgba"
-                    }
+                    ) -> ResourceStrategy.CONVERT_TO_ETC2_RGBA8_LZ4 to "semantic_texture_etc2"
                 decision.route == TexEntryRoute.CONVERT_ANIMATED_IMAGE_TO_RGBA ->
                     ResourceStrategy.CONVERT_TO_RGBA8888_LZ4 to "semantic_texture_lossless_rgba"
                 else ->
@@ -464,10 +459,7 @@ internal object WorkshopConversionPlanner {
                 policy.losslessVisuals -> ResourceStrategy.CONVERT_TO_RGBA8888_LZ4 to "extreme_lossless_visuals"
                 policy.textureReduction > 1 && decision.boundedStaticPngOrJpeg ->
                     ResourceStrategy.DOWNSAMPLE_TO_ETC2 to "official_texture_reduction_${policy.textureReduction}x_etc2"
-                decision.boundedStaticPngOrJpeg -> ResourceStrategy.CONVERT_TO_ETC2_RGBA8_LZ4 to "official_high_quality_etc2"
-                // The image-backed ETC2 encoder accepts PNG/JPEG payloads only. Raw RGBA/DXT payloads are decoded
-                // and stored as mobile RGBA instead of being passed through in a desktop-only format.
-                else -> ResourceStrategy.CONVERT_TO_RGBA8888_LZ4 to "texture_requires_rgba8888_lz4"
+                else -> ResourceStrategy.CONVERT_TO_ETC2_RGBA8_LZ4 to "official_high_quality_etc2"
             }
             TexEntryRoute.CONVERT_ANIMATED_IMAGE_TO_RGBA ->
                 ResourceStrategy.CONVERT_TO_RGBA8888_LZ4 to "texture_requires_rgba8888_lz4"

@@ -311,6 +311,128 @@ object TexMobileConverter {
             TexFileConversionResult(false, error.message ?: error.javaClass.simpleName)
         }
 
+    /**
+     * Encodes a static (RGBA/DXT/R8/RG88) TEX payload as block-aligned ETC2.
+     *
+     * The image-backed ETC2 path decodes PNG/JPEG strips through BitmapRegionDecoder, which cannot read a raw
+     * texture payload. Decoding the payload first and encoding it strip by strip keeps the peak memory at one
+     * RGBA strip plus the final ETC2 buffer, so oversized compressed artwork no longer needs a desktop-format
+     * passthrough.
+     */
+    fun convertStaticToEtc2File(
+        sourceFile: File,
+        offset: Long,
+        length: Long,
+        outputFile: File,
+        checkCancellation: () -> Unit = {},
+    ): TexFileConversionResult =
+        runCatching {
+            checkCancellation()
+            val metadata = readTexEntryMetadata(sourceFile, offset, length)
+            require(metadata.flags and (TEX_FLAG_GIF or TEX_FLAG_VIDEO) == 0 && !metadata.isMp4) { ANIMATED_TEXTURE_REASON }
+            require(metadata.imageFormat < 0 && metadata.animationTailLength == 0L) { "TEX is not a static native texture" }
+            require(metadata.format in CONVERTIBLE_STATIC_FORMATS) { "Unsupported static TEX format ${metadata.format}" }
+            require(metadata.baseWidth == metadata.imageWidth && metadata.baseHeight == metadata.imageHeight) {
+                "TEX base mipmap does not match texture dimensions"
+            }
+            val width = metadata.imageWidth
+            val height = metadata.imageHeight
+            val alignedWidth = etc2BlockAligned(width)
+            val alignedHeight = etc2BlockAligned(height)
+            require(alignedWidth.toLong() * alignedHeight <= MAX_ETC2_PIXELS) {
+                "TEX exceeds ETC2 conversion pixel limit"
+            }
+            val rgba = decodeStaticPayloadToRgba(sourceFile, metadata, checkCancellation)
+            checkCancellation()
+            val etc2 = encodeRgbaToEtc2(rgba, width, height, alignedWidth, alignedHeight, checkCancellation)
+            writeEtc2Payload(outputFile, metadata.flags, metadata.unknown, width, height, 1, alignedWidth, alignedHeight, etc2)
+            TexFileConversionResult(true, "ETC2 RGBA8 from static payload")
+        }.getOrElse { error ->
+            outputFile.delete()
+            if (error is CancellationException || error is IOException) throw error
+            TexFileConversionResult(false, error.message ?: error.javaClass.simpleName)
+        }
+
+    private fun decodeStaticPayloadToRgba(
+        sourceFile: File,
+        metadata: TexEntryMetadata,
+        checkCancellation: () -> Unit,
+    ): ByteArray {
+        val expectedPayload =
+            requireNotNull(
+                expectedPayloadSize(metadata.format, metadata.imageFormat, metadata.baseWidth, metadata.baseHeight),
+            )
+        val stored = readStaticPayload(sourceFile, metadata, checkCancellation)
+        val payload =
+            if (metadata.baseCompressed) {
+                require(metadata.baseDecompressedSize == expectedPayload) { "TEX payload size does not match mipmap dimensions" }
+                ByteArray(metadata.baseDecompressedSize).also { decoded ->
+                    val decodedBytes =
+                        LZ4Factory.fastestJavaInstance().safeDecompressor()
+                            .decompress(stored, 0, stored.size, decoded, 0, decoded.size)
+                    require(decodedBytes == decoded.size) { "Incomplete LZ4 TEX payload" }
+                }
+            } else {
+                require(stored.size == expectedPayload) { "TEX payload size does not match mipmap dimensions" }
+                stored
+            }
+        checkCancellation()
+        return when (metadata.format) {
+            TEX_FORMAT_RGBA8888 ->
+                cropRgba(payload, metadata.baseWidth, metadata.baseHeight, metadata.imageWidth, metadata.imageHeight, checkCancellation)
+            TEX_FORMAT_DXT1, TEX_FORMAT_DXT3, TEX_FORMAT_DXT5 ->
+                cropRgba(
+                    decodeDxt(metadata.baseWidth, metadata.baseHeight, payload, metadata.format, checkCancellation),
+                    metadata.baseWidth,
+                    metadata.baseHeight,
+                    metadata.imageWidth,
+                    metadata.imageHeight,
+                    checkCancellation,
+                )
+            TEX_FORMAT_R8 ->
+                convertR8(payload, metadata.baseWidth, metadata.baseHeight, metadata.imageWidth, metadata.imageHeight, checkCancellation)
+            TEX_FORMAT_RG88 ->
+                convertRg88(payload, metadata.baseWidth, metadata.baseHeight, metadata.imageWidth, metadata.imageHeight, checkCancellation)
+            else -> error("Unsupported static TEX format ${metadata.format}")
+        }
+    }
+
+    private fun encodeRgbaToEtc2(
+        rgba: ByteArray,
+        width: Int,
+        height: Int,
+        alignedWidth: Int,
+        alignedHeight: Int,
+        checkCancellation: () -> Unit,
+    ): ByteArray {
+        val etc2 = ByteArray(checkedPayloadSize(alignedWidth, alignedHeight, 1))
+        val stripRows = min(ETC2_STRIP_HEIGHT, alignedHeight)
+        var top = 0
+        var written = 0
+        while (top < alignedHeight) {
+            checkCancellation()
+            val rows = min(stripRows, alignedHeight - top)
+            val strip = ByteArray(alignedWidth * rows * 4)
+            for (y in 0 until rows) {
+                val sourceY = min(top + y, height - 1)
+                for (x in 0 until alignedWidth) {
+                    val sourceX = min(x, width - 1)
+                    val src = (sourceY * width + sourceX) * 4
+                    val dst = (y * alignedWidth + x) * 4
+                    strip[dst] = rgba[src]
+                    strip[dst + 1] = rgba[src + 1]
+                    strip[dst + 2] = rgba[src + 2]
+                    strip[dst + 3] = rgba[src + 3]
+                }
+            }
+            val block = Etc2Compressor.compressRgba(strip, alignedWidth, rows)
+            require(block.size == checkedPayloadSize(alignedWidth, rows, 1)) { "Unexpected ETC2 strip size" }
+            System.arraycopy(block, 0, etc2, written, block.size)
+            written += block.size
+            top += rows
+        }
+        return etc2
+    }
     internal fun convertAnimatedImageToRgbaFile(
         sourceFile: File,
         offset: Long,
