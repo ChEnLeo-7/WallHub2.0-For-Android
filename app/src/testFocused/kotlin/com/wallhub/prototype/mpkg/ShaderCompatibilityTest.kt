@@ -82,8 +82,8 @@ class ShaderCompatibilityTest {
                 "vec2 casted = vec2(int (2), int(int(2) + 3));",
                 "vec2 indexed = values[4];",
                 "vec2 commented = vec2(0.0 /* keep 2 */, 1.0);",
-                "vec2 divided = vec2(float(i / 2), 0.0);",
-                "vec2 modulo = vec2(float(i % (4)), 0);",
+                "vec2 divided = vec2(float(i / 2.0), 0.0);",
+                "vec2 modulo = vec2(float(i % (4.0)), 0.0);",
                 "vec2 compared = vec2(float(i == (3)), 0);",
                 "vec2 scientific = vec2(1e+0, 2E-3);",
                 "p.x += 5.0;",
@@ -139,6 +139,45 @@ class ShaderCompatibilityTest {
             }
         }
         assertEquals(4, checks)
+    }
+
+    @Test
+    fun `broad promotion matches the official exporter and keeps integer code intact`() {
+        val source =
+            """
+            float remapVolume(float volume) {
+            	return log2(9 * volume + 1) * LG2;
+            }
+            int sampleCount = 16;
+            for (int i = 0; i < 4; i++) { values[i] = 1; }
+            albedo.rgb = mix(albedo, newAlbedo, mask);
+            """.trimIndent()
+
+        val rewritten = ShaderCompatibility.rewrite(source)
+
+        assertTrue(rewritten.contains("log2(9.0 * volume + 1.0)"), rewritten)
+        assertTrue(rewritten.contains("int sampleCount = 16;"), rewritten)
+        assertTrue(rewritten.contains("for (int i = 0; i < 4; i++)"), rewritten)
+        assertTrue(rewritten.contains("values[i] = 1"), rewritten)
+        assertTrue(rewritten.contains("mix(albedo.rgb, newAlbedo, mask)"), rewritten)
+    }
+
+    @Test
+    fun `float builtin arguments promote integer literals like the official exporter`() {
+        val source =
+            """
+            float remapVolume(float volume) {
+            	return log2(9 * volume + 1) * LG2;
+            }
+            float squash(float volume) {
+            	return min(1, 1 - sqrt(1 - pow(volume, 2)));
+            }
+            """.trimIndent()
+
+        val rewritten = ShaderCompatibility.rewrite(source)
+
+        assertTrue(rewritten.contains("log2(9.0 * volume + 1.0)"), rewritten)
+        assertTrue(rewritten.contains("min(1.0, 1.0 - sqrt(1.0 - pow(volume, 2.0)))"), rewritten)
     }
 
     @Test

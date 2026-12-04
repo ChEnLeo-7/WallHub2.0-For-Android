@@ -673,16 +673,15 @@ object WorkshopConverter {
                             require(planned.strategy == ResourceStrategy.REWRITE_SCENE_SETTINGS) {
                                 "Scene settings require an explicit rewrite strategy"
                             }
-                            val transformed = File(transformedDirectory, "$index-scene.json")
-                            val reduction = MpkgConversionPreset.fromStableId(plan.presetId).policy().textureReduction
-                            StreamingSceneJson.rewriteTextureReduction(
-                                source = scenePackage,
-                                entry = entry,
-                                textureReduction = reduction,
-                                output = transformed,
-                                checkCancellation = checkCancellation,
+                            // The official mobile exporter ships scene.json byte-identical to the source; texture
+                            // reduction is applied to the textures themselves, not advertised in the scene. Keep the
+                            // same behaviour so a converted package matches the reference output.
+                            putEntry(
+                                MpkgInputEntry(
+                                    entry.path,
+                                    FileSlicePayload(scenePackage, entry.offset, entry.length),
+                                ),
                             )
-                            putEntry(MpkgInputEntry(entry.path, FilePayload(transformed)))
                             actualOutcomes[entry.path] =
                                 ConversionResourceOutcome(entry.path, ResourceStrategy.REWRITE_SCENE_SETTINGS, planned.reason)
                         } else {
@@ -1105,6 +1104,7 @@ object WorkshopConverter {
     }
 }
 
+@Suppress("LargeClass")
 object ShaderCompatibility {
     /**
      * Desktop Workshop shaders rely on HLSL coercion rules that GLSL ES rejects outright. This pass repairs
@@ -1188,6 +1188,20 @@ object ShaderCompatibility {
             """(g_AudioSpectrum64(?:Left|Right))\[([A-Za-z_][A-Za-z0-9_]*)\s*/\s*4\]\[\2\s*%\s*4\]""",
         )
     private val FLOAT_VECTOR_CONSTRUCTORS = setOf("vec2", "vec3", "vec4", "mat2", "mat3", "mat4")
+
+    /**
+     * Functions whose arguments are always float expressions. The official mobile exporter promotes integer
+     * literals inside them (`log2(9 * volume + 1)` -> `log2(9.0 * volume + 1.0)`); without the same treatment
+     * the device rejects the pass with "no operation exists that takes a const int".
+     */
+    private val FLOAT_CONTEXT_FUNCTIONS =
+        FLOAT_VECTOR_CONSTRUCTORS +
+            setOf(
+                "log2", "exp2", "pow", "sqrt", "inversesqrt", "min", "max", "abs", "clamp", "mix", "step",
+                "smoothstep", "floor", "ceil", "fract", "mod", "exp", "log", "sin", "cos", "tan", "atan",
+                "length", "distance", "dot", "normalize", "reflect", "refract", "sign", "radians", "degrees",
+                "texSample2D", "texSample2DLod",
+            )
     private const val COMMON_BLUR_INCLUDE = "#include \"common_blur.h\""
     private const val HIDDEN_TEXTURE_DECLARATION = "uniform sampler2D g_Texture0; // {\"hidden\":true}"
     private const val HIDDEN_TEXTURE_MARKER = " // {\"hidden\":true}"
@@ -1225,6 +1239,10 @@ object ShaderCompatibility {
         output = rewriteVectorIntegerArithmetic(output, checkCancellation)
         checkCancellation()
         output = rewriteScalarFloatContexts(output)
+        checkCancellation()
+        output = promoteIntegerLiteralsBroadly(output, checkCancellation)
+        checkCancellation()
+        output = applyOfficialVectorRules(output)
         checkCancellation()
         output =
             rewriteMixArguments(
@@ -1481,6 +1499,85 @@ object ShaderCompatibility {
         }
     }
 
+    /**
+     * The official mobile exporter promotes integer literals by pattern instead of by type: its binary carries
+     * `([\s\(/\)\+\-\*\%\\/\]])(\d+)(?!\.)` together with a `for|while` guard. This pass mirrors that rule but
+     * also protects integer declarations, array subscripts and comparisons, which the pattern alone would break.
+     */
+    private val broadIntegerLiteral = Regex("""([(\s/)\-+*%\\\]])(\d+)(?!\.)\b""")
+    private val integerDeclarationLine = Regex("""\b(?:int|uint|bool|ivec[234])[ \t]+[A-Za-z_]""")
+    private val integerCast = Regex("""\bint[ \t]*\(""")
+    private val scientificLiteral = Regex("""[0-9.][eE][+-]?[0-9]""")
+    private val loopHeader = Regex("""\b(?:for|while)[ \t]*\(""")
+    private val comparisonLine = Regex("""==|!=|<=|>=|&&|\|\|""")
+
+    private fun promoteIntegerLiteralsBroadly(
+        source: String,
+        checkCancellation: () -> Unit,
+    ): String =
+        rewriteShaderLinesPreservingSeparators(source) { line ->
+            checkCancellation()
+            val code = line.substringBefore("//")
+            val comment = line.substring(code.length)
+            if (shouldSkipBroadPromotion(code)) {
+                line
+            } else {
+                promoteOutsideBrackets(code) + comment
+            }
+        }
+
+    @Suppress("ComplexCondition")
+    private fun shouldSkipBroadPromotion(code: String): Boolean =
+        code.isBlank() ||
+            code.trimStart().startsWith("#") ||
+            "/*" in code ||
+            integerDeclarationLine.containsMatchIn(code) ||
+            integerCast.containsMatchIn(code) ||
+            scientificLiteral.containsMatchIn(code) ||
+            loopHeader.containsMatchIn(code) ||
+            comparisonLine.containsMatchIn(code)
+
+    private fun promoteOutsideBrackets(code: String): String {
+        if ('[' !in code) return promoteLiteralSegment(code)
+        val output = StringBuilder(code.length)
+        var index = 0
+        var depth = 0
+        var segmentStart = 0
+        while (index < code.length) {
+            when (code[index]) {
+                '[' -> {
+                    if (depth == 0) {
+                        output.append(promoteLiteralSegment(code.substring(segmentStart, index)))
+                        segmentStart = index
+                    }
+                    depth += 1
+                }
+                ']' -> {
+                    depth -= 1
+                    if (depth == 0) {
+                        output.append(code, segmentStart, index + 1)
+                        segmentStart = index + 1
+                    }
+                }
+            }
+            index += 1
+        }
+        output.append(promoteLiteralSegment(code.substring(segmentStart)))
+        return output.toString()
+    }
+
+    private fun promoteLiteralSegment(segment: String): String =
+        broadIntegerLiteral.replace(segment) { match -> "${match.groupValues[1]}${match.groupValues[2]}.0" }
+
+    private val officialVectorRules =
+        listOf(
+            "step(0, uv) * step(uv, 1)" to "step(CAST2(0.0), uv) * step(uv, CAST2(1.0))",
+            "albedo.rgb = mix(albedo, newAlbedo, mask)" to "albedo.rgb = mix(albedo.rgb, newAlbedo, mask)",
+        )
+
+    private fun applyOfficialVectorRules(source: String): String =
+        officialVectorRules.fold(source) { text, (old, new) -> text.replace(old, new) }
+
     private inline fun rewriteShaderLinesPreservingSeparators(
         source: String,
         transform: (String) -> String,
@@ -1535,7 +1632,7 @@ object ShaderCompatibility {
                         if (functionName == null) {
                             inheritedFloatContext
                         } else {
-                            functionName in FLOAT_VECTOR_CONSTRUCTORS
+                            functionName in FLOAT_CONTEXT_FUNCTIONS
                         }
                     output.append(expression[index++])
                 }
