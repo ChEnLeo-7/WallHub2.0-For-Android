@@ -17,7 +17,8 @@ internal object ShaderDialectRepair {
     private val floatDeclaration = Regex("""(?<![A-Za-z0-9_])float[ \t]+([A-Za-z_][A-Za-z0-9_]*)""")
 
     fun repair(source: String): String {
-        var output = source.replace(Regex("(?m)^([ \\t]*#[ \\t]*(?:if|elif)\\b[^\\n;]*);[ \\t]*$"), "$1")
+        var output = balancePreprocessorDirectives(source)
+        output = output.replace(Regex("(?m)^([ \\t]*#[ \\t]*(?:if|elif)\\b[^\\n;]*);[ \\t]*$"), "$1")
         val vectorNames =
             Regex(
                 "(?<![A-Za-z0-9_])(?:uniform[ \\t]+|attribute[ \\t]+|varying[ \\t]+)?vec[234][ \\t]+([A-Za-z_][A-Za-z0-9_]*)",
@@ -146,4 +147,31 @@ internal object ShaderDialectRepair {
         }
         return -1
     }
+
+    /**
+     * GLSL ES rejects an unmatched `#endif`, while the desktop preprocessor tolerates one. A shader with a
+     * stray directive fails to compile on the device, the pass is dropped, and the solid layer underneath it
+     * renders as an opaque block. This is a pure text check, so it works even when the shader depends on
+     * engine headers that cannot be resolved here.
+     */
+    private fun balancePreprocessorDirectives(source: String): String {
+        val lines = source.split("\n")
+        val openDepth = ArrayDeque<Int>()
+        val dropped = mutableSetOf<Int>()
+        lines.forEachIndexed { index, line ->
+            when {
+                preprocessorOpen.containsMatchIn(line) -> openDepth.addLast(index)
+                preprocessorEndif.containsMatchIn(line) -> {
+                    if (openDepth.isEmpty()) dropped += index else openDepth.removeLast()
+                }
+                preprocessorBranch.containsMatchIn(line) && openDepth.isEmpty() -> dropped += index
+            }
+        }
+        if (dropped.isEmpty()) return source
+        return lines.filterIndexed { index, _ -> index !in dropped }.joinToString("\n")
+    }
+
+    private val preprocessorOpen = Regex("""^[ \t]*#[ \t]*(?:if|ifdef|ifndef)\b""")
+    private val preprocessorEndif = Regex("""^[ \t]*#[ \t]*endif\b""")
+    private val preprocessorBranch = Regex("""^[ \t]*#[ \t]*(?:else|elif)\b""")
 }

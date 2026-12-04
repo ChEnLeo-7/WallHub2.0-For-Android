@@ -96,4 +96,21 @@ class ShaderDialectRepairTest {
 
         assertTrue(repaired.contains("arr[int((i / 4)) * 4 + int((i % 4))]"), repaired)
     }
+
+    @Test
+    fun `an unmatched endif is dropped while matched pairs survive`() {
+        val source =
+            """
+            #if A == 1
+            float a = 1.0;
+            #endif
+            float b = 2.0;
+            #endif
+            """.trimIndent()
+
+        val repaired = ShaderDialectRepair.repair(source)
+
+        assertEquals(1, Regex("""(?m)^\s*#\s*endif""").findAll(repaired).count(), repaired)
+        assertTrue(repaired.contains("#if A == 1"), repaired)
+    }
 }

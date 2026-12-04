@@ -84,6 +84,14 @@ internal object ShaderCompileVerifier {
         defines.append("vec4 mul(vec4 v, mat4 m) { return m * v; }\n")
         defines.append("vec3 mul(vec3 v, mat3 m) { return m * v; }\n")
         defines.append("vec2 mul(vec2 v, mat2 m) { return m * v; }\n")
+        // Engine/common-header helpers used by effect shaders. Without them every include-based shader looked
+        // broken, which hid the errors the repair pass can actually fix.
+        defines.append("vec2 rotateVec2(vec2 v, float a) { float s = sin(a); float c = cos(a); return vec2(v.x * c - v.y * s, v.x * s + v.y * c); }\n")
+        defines.append("mat2 inverse(mat2 m) { return m; }\n")
+        defines.append("mat3 inverse(mat3 m) { return m; }\n")
+        defines.append("mat4 inverse(mat4 m) { return m; }\n")
+        defines.append("mat3 squareToQuad(vec2 a, vec2 b, vec2 c, vec2 d) { return mat3(1.0); }\n")
+        defines.append("mat3 squareToQuad(vec2 a, vec2 b, vec2 c) { return mat3(1.0); }\n")
         comboDefaults.findAll(source).forEach { match ->
             val name = match.groupValues[1]
             val value = match.groupValues[2]
