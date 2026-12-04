@@ -20,7 +20,7 @@ data class ConversionPolicy(
     val textureReduction: Int,
     val retentionNotice: String,
     val losslessVisuals: Boolean = false,
-    val version: Int = 6,
+    val version: Int = 7,
 ) {
     init {
         require(textureReduction in setOf(1, 2, 4)) { "Unsupported official texture reduction: $textureReduction" }
@@ -82,7 +82,7 @@ data class ConversionResourcePlan(
 }
 
 data class ConversionPlan(
-    val version: Int = 6,
+    val version: Int = 7,
     val presetId: String,
     val policyVersion: Int,
     val preserveAudio: Boolean = false,
