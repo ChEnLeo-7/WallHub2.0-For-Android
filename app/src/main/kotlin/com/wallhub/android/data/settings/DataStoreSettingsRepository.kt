@@ -86,6 +86,14 @@ class DataStoreSettingsRepository
             store.setHomeSearchFab(enabled)
         }
 
+        override suspend fun setHomeFiltersRemembered(enabled: Boolean) {
+            store.setHomeFiltersRemembered(enabled)
+        }
+
+        override suspend fun setHomeFiltersSnapshot(snapshot: String) {
+            store.setHomeFiltersSnapshot(snapshot)
+        }
+
         override suspend fun setHomeTopInfoVisible(visible: Boolean) {
             store.setHomeTopInfoVisible(visible)
         }

@@ -148,6 +148,18 @@ class AppPreferencesStore internal constructor(
         }
     }
 
+    suspend fun setHomeFiltersRemembered(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[Keys.homeFiltersRemembered] = enabled
+        }
+    }
+
+    suspend fun setHomeFiltersSnapshot(snapshot: String) {
+        dataStore.edit { preferences ->
+            preferences[Keys.homeFiltersSnapshot] = snapshot
+        }
+    }
+
     suspend fun setHomeTopInfoVisible(visible: Boolean) {
         dataStore.edit { preferences ->
             preferences[Keys.showHomeTopInfo] = visible
@@ -392,6 +404,8 @@ class AppPreferencesStore internal constructor(
             homeSearchFab = preferences[Keys.homeSearchFab] ?: true,
             showHomeTopInfo = preferences[Keys.showHomeTopInfo] ?: false,
             homeBottomBarAutoHide = preferences[Keys.homeBottomBarAutoHide] ?: false,
+            homeFiltersRemembered = preferences[Keys.homeFiltersRemembered] ?: false,
+            homeFiltersSnapshot = preferences[Keys.homeFiltersSnapshot].orEmpty(),
             discoverResultsColumns = (preferences[Keys.discoverResultsColumns] ?: 2).coerceIn(1, 2),
             homeCardAction = preferences.enumValue(Keys.homeCardAction, HomeCardAction.DOWNLOAD),
             homePaginationMode =
@@ -467,6 +481,8 @@ class AppPreferencesStore internal constructor(
         val homeSearchFab = booleanPreferencesKey("home_search_fab")
         val showHomeTopInfo = booleanPreferencesKey("show_home_top_info")
         val homeBottomBarAutoHide = booleanPreferencesKey("home_bottom_bar_auto_hide")
+        val homeFiltersRemembered = booleanPreferencesKey("home_filters_remembered")
+        val homeFiltersSnapshot = stringPreferencesKey("home_filters_snapshot")
         val discoverResultsColumns = intPreferencesKey("discover_results_columns")
         val homeCardAction = stringPreferencesKey("home_card_action")
         val homePaginationMode = stringPreferencesKey("home_pagination_mode")

@@ -138,6 +138,7 @@ class SettingsViewModel
                     )
                 is SettingsAction.HomePaginationModeChanged -> setHomePaginationMode(action.mode)
                 is SettingsAction.HomeSearchFabChanged -> setHomeSearchFab(action.enabled)
+                is SettingsAction.HomeFiltersRememberedChanged -> setHomeFiltersRemembered(action.enabled)
                 is SettingsAction.HomeTopInfoChanged -> setHomeTopInfoVisible(action.visible)
                 is SettingsAction.HomeBottomBarAutoHideChanged -> setHomeBottomBarAutoHide(action.enabled)
                 else -> return false
@@ -274,6 +275,13 @@ class SettingsViewModel
 
         private fun setHomeSearchFab(enabled: Boolean) {
             viewModelScope.launch { settingsRepository.setHomeSearchFab(enabled) }
+        }
+
+        private fun setHomeFiltersRemembered(enabled: Boolean) {
+            viewModelScope.launch {
+                settingsRepository.setHomeFiltersRemembered(enabled)
+                if (!enabled) settingsRepository.setHomeFiltersSnapshot("")
+            }
         }
 
         private fun setHomeTopInfoVisible(visible: Boolean) {

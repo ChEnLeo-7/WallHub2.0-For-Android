@@ -13,6 +13,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.wallhub.android.R
 import com.wallhub.android.core.designsystem.localizedTitle
+import com.wallhub.android.core.model.AppPreferences
 import com.wallhub.android.core.model.AccountWorkshopRepository
 import com.wallhub.android.core.model.DownloadEnqueueResult
 import com.wallhub.android.core.model.WorkshopDownloads
@@ -74,6 +75,8 @@ class HomeViewModel
         private var loadJob: Job? = null
         private var requestVersion = 0L
         private var preferencesInitialized = false
+        private var currentPreferences = AppPreferences()
+        private var filtersRestored = false
         private var unsubmittedQuery: String? = null
         private val authorNameRequests = mutableSetOf<Long>()
         private val authorNameJobs = mutableMapOf<Long, Job>()
@@ -88,6 +91,13 @@ class HomeViewModel
                 settingsRepository.preferences.collect { preferences ->
                     val previous = mutableState.value
                     val firstPreferences = !preferencesInitialized
+                    currentPreferences = preferences
+                    val remembered =
+                        if (!filtersRestored && preferences.homeFiltersRemembered) {
+                            HomeFilterMemory.decode(preferences.homeFiltersSnapshot)
+                        } else {
+                            null
+                        }
                     val sanitizedRatings =
                         if (
                             firstPreferences && previous.creatorId != null && preferences.matureContentEnabled
@@ -120,6 +130,21 @@ class HomeViewModel
                             outputTreeUri = preferences.outputTreeUri,
                             selectedRatings = sanitizedRatings,
                         )
+                    if (remembered != null) {
+                        mutableState.value =
+                            mutableState.value.copy(
+                                exactPhrase = remembered.second,
+                                sort = remembered.first.sort,
+                                days = remembered.first.days,
+                                selectedTypes = remembered.first.types,
+                                selectedRatings = remembered.first.ratings,
+                                selectedGenres = remembered.first.genres,
+                                selectedOfficialTags = remembered.first.officialTags,
+                                selectedExcludedOfficialTags = remembered.first.excludedOfficialTags,
+                                selectedResolutions = remembered.first.resolutions,
+                            )
+                    }
+                    filtersRestored = true
                     preferencesInitialized = true
                     if (firstPreferences || requiresReload) refresh()
                 }
@@ -297,6 +322,10 @@ class HomeViewModel
                     selectedExcludedOfficialTags = normalized.excludedOfficialTags,
                     selectedResolutions = normalized.resolutions,
                 )
+            if (currentPreferences.homeFiltersRemembered) {
+                val snapshot = HomeFilterMemory.encode(normalized, resolvedExactPhrase)
+                viewModelScope.launch { settingsRepository.setHomeFiltersSnapshot(snapshot) }
+            }
             refresh()
         }
 

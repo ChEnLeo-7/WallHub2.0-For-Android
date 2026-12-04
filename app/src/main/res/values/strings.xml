@@ -199,6 +199,8 @@
         <item quantity='one'>%1$d column</item>
         <item quantity='other'>%1$d columns</item>
     </plurals>
+    <string name='settings_home_filters_remembered'>Remember filter tags</string>
+    <string name='settings_home_filters_remembered_description'>Keeps the filters you applied last time, so restarting the app no longer resets them.</string>
     <string name='settings_multi_select_filters'>Multi-select types and ratings</string>
     <string name='settings_multi_select_filters_description'>When off, type and age rating filters are exclusive</string>
     <string name='settings_home_top_info'>Home top information</string>

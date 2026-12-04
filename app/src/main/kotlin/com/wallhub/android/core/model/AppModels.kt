@@ -187,6 +187,8 @@ data class AppPreferences(
     val homeSearchFab: Boolean = true,
     val showHomeTopInfo: Boolean = false,
     val homeBottomBarAutoHide: Boolean = false,
+    val homeFiltersRemembered: Boolean = false,
+    val homeFiltersSnapshot: String = "",
     val discoverResultsColumns: Int = 2,
     val homeCardAction: HomeCardAction = HomeCardAction.DOWNLOAD,
     val homePaginationMode: HomePaginationMode = HomePaginationMode.INFINITE_SCROLL,

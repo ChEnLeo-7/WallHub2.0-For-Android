@@ -193,6 +193,8 @@
     <plurals name='settings_column_count'>
         <item quantity='other'>%1$d 列</item>
     </plurals>
+    <string name='settings_home_filters_remembered'>筛选栏标签记忆</string>
+    <string name='settings_home_filters_remembered_description'>开启后保留上一次应用的筛选条件，重启应用不会重置。</string>
     <string name='settings_multi_select_filters'>类型和评级多选</string>
     <string name='settings_multi_select_filters_description'>关闭后，类型和年龄评级使用互斥选择</string>
     <string name='settings_home_top_info'>首页顶部信息</string>

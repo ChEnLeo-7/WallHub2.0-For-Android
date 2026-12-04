@@ -255,14 +255,10 @@ internal fun HomeScreen(
     var searchBoundsInRoot by remember { mutableStateOf<IntRect?>(null) }
     LaunchedEffect(scrollToTopRequest) {
         if (scrollToTopRequest > handledScrollToTopRequest) {
-            val isAtTop =
-                gridState.firstVisibleItemIndex == 0 &&
-                    gridState.firstVisibleItemScrollOffset == 0
-            if (isAtTop && !state.isInitialLoading && !state.isLoadingMore) {
-                onAction(HomeAction.Refresh)
-            } else {
-                gridState.animateScrollToItem(0)
-            }
+            // Reselecting the home destination (bottom bar, rail item or logo) is a request to return to
+            // the top of the feed and reload it, not just to scroll: the applied filters stay in place.
+            gridState.scrollToItem(0)
+            onAction(HomeAction.Refresh)
             handledScrollToTopRequest = scrollToTopRequest
         }
     }

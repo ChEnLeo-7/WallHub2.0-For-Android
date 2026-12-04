@@ -129,6 +129,7 @@ internal fun AppearanceSettingsScreen(
     onHomePreferencesChange: (Int, Int, Boolean, HomeCardAction, Boolean) -> Unit,
     onHomePaginationModeChange: (HomePaginationMode) -> Unit,
     onHomeSearchFabChange: (Boolean) -> Unit,
+    onHomeFiltersRememberedChange: (Boolean) -> Unit,
     onHomeTopInfoChange: (Boolean) -> Unit,
     onHomeBottomBarAutoHideChange: (Boolean) -> Unit,
     onOpenThemeEditor: () -> Unit = {},
@@ -206,6 +207,7 @@ internal fun AppearanceSettingsScreen(
                     onHomePreferencesChange = onHomePreferencesChange,
                     onHomePaginationModeChange = onHomePaginationModeChange,
                     onHomeSearchFabChange = onHomeSearchFabChange,
+                    onHomeFiltersRememberedChange = onHomeFiltersRememberedChange,
                     onHomeTopInfoChange = onHomeTopInfoChange,
                     onHomeBottomBarAutoHideChange = onHomeBottomBarAutoHideChange,
                     onOpenThemeEditor = { themeEditorOpen = true },
@@ -229,6 +231,7 @@ private fun AppearanceSettingsContent(
     onHomePreferencesChange: (Int, Int, Boolean, HomeCardAction, Boolean) -> Unit,
     onHomePaginationModeChange: (HomePaginationMode) -> Unit,
     onHomeSearchFabChange: (Boolean) -> Unit,
+    onHomeFiltersRememberedChange: (Boolean) -> Unit,
     onHomeTopInfoChange: (Boolean) -> Unit,
     onHomeBottomBarAutoHideChange: (Boolean) -> Unit,
     onOpenThemeEditor: () -> Unit = {},
@@ -320,6 +323,15 @@ private fun AppearanceSettingsContent(
                     checked = preferences.homeSearchFab,
                     onCheckedChange = onHomeSearchFabChange,
                     iconContent = { SettingsPreferenceIcon(Icons.Outlined.Search) },
+                )
+            }
+            item {
+                SwitchPreferenceRow(
+                    title = stringResource(R.string.settings_home_filters_remembered),
+                    summary = stringResource(R.string.settings_home_filters_remembered_description),
+                    checked = preferences.homeFiltersRemembered,
+                    onCheckedChange = onHomeFiltersRememberedChange,
+                    iconContent = { SettingsPreferenceIcon(Icons.Outlined.FilterAlt) },
                 )
             }
             if (preferences.visualStyle == VisualStyle.MATERIAL3_EXPRESSIVE) {

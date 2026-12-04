@@ -264,7 +264,7 @@ fun FormalWallHubApp(
                         navController = navController,
                         homeScrollRequest = homeScrollRequest,
                         homeResetRequest = homeResetRequest,
-                        onHomeResetRequest = { homeResetRequest += 1 },
+                        onHomeResetRequest = { homeScrollRequest += 1 },
                         discoverRefreshRequest = discoverRefreshRequest,
                         fullscreenPlayback = fullscreenPlayback,
                         onFullscreenPlaybackChanged = { fullscreenPlayback = it },

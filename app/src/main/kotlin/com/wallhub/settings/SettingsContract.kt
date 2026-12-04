@@ -138,6 +138,10 @@ sealed interface SettingsAction {
         val enabled: Boolean,
     ) : SettingsAction
 
+    data class HomeFiltersRememberedChanged(
+        val enabled: Boolean,
+    ) : SettingsAction
+
     data class HomeTopInfoChanged(
         val visible: Boolean,
     ) : SettingsAction

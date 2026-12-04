@@ -127,6 +127,9 @@ fun SettingsScreen(
     val onHomeSearchFabChange: (Boolean) -> Unit = {
         onAction(SettingsAction.HomeSearchFabChanged(it))
     }
+    val onHomeFiltersRememberedChange: (Boolean) -> Unit = {
+        onAction(SettingsAction.HomeFiltersRememberedChanged(it))
+    }
     val onHomeTopInfoChange: (Boolean) -> Unit = {
         onAction(SettingsAction.HomeTopInfoChanged(it))
     }
@@ -348,6 +351,7 @@ fun SettingsScreen(
                     onHomePreferencesChange = onHomePreferencesChange,
                     onHomePaginationModeChange = onHomePaginationModeChange,
                     onHomeSearchFabChange = onHomeSearchFabChange,
+                    onHomeFiltersRememberedChange = onHomeFiltersRememberedChange,
                     onHomeTopInfoChange = onHomeTopInfoChange,
                     onHomeBottomBarAutoHideChange = onHomeBottomBarAutoHideChange,
                 )
