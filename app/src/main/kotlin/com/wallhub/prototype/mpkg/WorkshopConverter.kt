@@ -450,7 +450,7 @@ object WorkshopConverter {
                                     putEntry(MpkgInputEntry(entry.path, FilePayload(product)))
                                 } else {
                                     transformed.delete()
-                                    error("Known visual texture could not be converted to a mobile ETC2 payload: ${entry.path}")
+                                    error("Known visual texture could not be converted to a mobile ETC2 payload: ${entry.path} (${result.reason})")
                                 }
                             }
                             ResourceStrategy.DOWNSAMPLE_TO_ETC2 -> {

@@ -350,6 +350,7 @@ object TexMobileConverter {
         }.getOrElse { error ->
             outputFile.delete()
             if (error is CancellationException || error is IOException) throw error
+            android.util.Log.w("WallHubTex", "static ETC2 failed: ${error.message}")
             TexFileConversionResult(false, error.message ?: error.javaClass.simpleName)
         }
 
