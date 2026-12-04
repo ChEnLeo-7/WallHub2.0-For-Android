@@ -222,7 +222,13 @@ fun FormalWallHubApp(
                     currentDestination = actualCurrentDestination,
                     selectedDestination = destination,
                 )
-            navController.navigateToTopLevelDestination(destination)
+            if (destination == TopLevelDestination.HOME && actualCurrentDestination == TopLevelDestination.HOME) {
+                // The detail route belongs to the home graph, so navigating to home is a no-op there.
+                // Popping back to the home entry is what returns the user to the feed they left.
+                navController.popBackStack(HomeDestination, inclusive = false)
+            } else {
+                navController.navigateToTopLevelDestination(destination)
+            }
         }
         PredictiveBackHandler(
             enabled = isTopLevelDestination && currentTopLevelDestination != TopLevelDestination.HOME,
@@ -261,7 +267,8 @@ fun FormalWallHubApp(
                         homeScrollRequest = homeScrollRequest,
                         homeResetRequest = homeResetRequest,
                         onHomeResetRequest = {
-                            navController.navigateToTopLevelDestination(TopLevelDestination.HOME)
+                            val popped = navController.popBackStack(HomeDestination, inclusive = false)
+                            if (!popped) navController.navigateToTopLevelDestination(TopLevelDestination.HOME)
                             homeResetRequest += 1
                         },
                         discoverRefreshRequest = discoverRefreshRequest,

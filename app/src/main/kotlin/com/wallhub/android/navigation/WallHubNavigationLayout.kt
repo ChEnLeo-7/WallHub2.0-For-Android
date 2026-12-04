@@ -158,7 +158,9 @@ internal fun WallHubAdaptiveNavigationLayout(
                     destinations = destinations,
                     currentDestination = currentTopLevelDestination,
                     expanded = true,
-                    enabled = !homeContextMenuActive,
+                    // A card scene can still be settling while its detail route is on top; on a non top-level
+                    // destination the quick sheet cannot be open, so the rail must stay interactive.
+                    enabled = !homeContextMenuActive || !isTopLevelDestination,
                     onExpandedChange = {},
                     onNavigateTo = onNavigateTo,
                     onHomeReset = { onHomeResetRequest() },
