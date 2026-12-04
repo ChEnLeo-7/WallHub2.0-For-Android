@@ -629,19 +629,20 @@ object WorkshopConverter {
                                 if (compileError != null) {
                                     // A shader that pulls functions from an include cannot be verified here: the
                                     // verifier expands only the blending helper. Treat that shape as inconclusive
-                                    // instead of reporting a failure (or stubbing) a shader that may be fine.
+                                    // instead of reporting a failure for a shader that may be fine.
                                     val includeLimited =
                                         packaged.contains("#include") &&
                                             compileError.contains("no matching overloaded function")
-                                    if (!includeLimited) {
-                                        warn("shader_compile_failed", entry.path)
-                                        // Only the audio visualizer family is stubbed: for those, a transparent
-                                        // pass is strictly better than the opaque block the dropped pass
-                                        // exposes. Every other shader keeps its source and the failure stays
-                                        // in the report.
-                                        if (entry.path.endsWith(".frag") && packaged.contains("g_AudioSpectrum")) {
-                                            packaged = ShaderCompileVerifier.transparentFragmentStub()
+                                    val audioVisualizer =
+                                        entry.path.endsWith(".frag") && packaged.contains("g_AudioSpectrum")
+                                    when {
+                                        audioVisualizer -> {
+                                            // A failed audio pass leaves the solid layer underneath visible as an opaque
+                                            // block. Swap in the built-in mobile-safe bars so the effect keeps working.
+                                            warn("shader_audio_fallback", entry.path)
+                                            packaged = ShaderCompileVerifier.audioBarFallbackFragment()
                                         }
+                                        !includeLimited -> warn("shader_compile_failed", entry.path)
                                     }
                                 }
                                 if (repairRounds > 0) warn("shader_repaired", entry.path)
@@ -653,7 +654,7 @@ object WorkshopConverter {
                                 android.util.Log.i(
                                     "WallHubShader",
                                     "${entry.path} compiled=${compileError == null} " +
-                                        "repaired=$repairRounds stubbed=${packaged.contains(ShaderCompileVerifier.TRANSPARENT_STUB_MARKER)} " +
+                                        "repaired=$repairRounds fallback=${packaged.contains(ShaderCompileVerifier.AUDIO_FALLBACK_MARKER)} " +
                                         "error=${compileError?.lineSequence()?.firstOrNull().orEmpty()}",
                                 )
                                 checkCancellation()
