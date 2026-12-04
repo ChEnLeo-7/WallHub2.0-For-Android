@@ -938,6 +938,10 @@ object WorkshopConverter {
             sceneReference.findAll(text)
                 .map { it.groupValues[1].replace('\\', '/') }
                 .filter { reference -> packagedReferenceRoots.any { reference.startsWith(it, ignoreCase = true) } }
+                // Scene sounds are optional: the official mobile package keeps the scene's sound references but
+                // ships no audio, and the "preserve audio" option removes the files on purpose. A missing sound is
+                // therefore a supported state, not a broken reference.
+                .filterNot { reference -> reference.startsWith("sounds/", ignoreCase = true) }
                 .filter { reference -> reference.lowercase(Locale.ROOT) in sourceLower }
                 .filterNot { reference -> reference.lowercase(Locale.ROOT) in producedLower }
                 .map { it }

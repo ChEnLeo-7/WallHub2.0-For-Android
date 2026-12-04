@@ -1795,7 +1795,6 @@ object TexMobileConverter {
         unknown: Int,
         container: String,
         imageFormat: Int,
-        isMp4: Boolean,
     ): TexEntryMetadata {
         require(length in 1..MAX_EMBEDDED_IMAGE_BYTES) { "Conditioned TEX payload exceeds the bounded size" }
         require(length <= Int.MAX_VALUE.toLong()) { "Conditioned TEX payload is too large" }
@@ -1961,7 +1960,6 @@ object TexMobileConverter {
                             unknown = unknown,
                             container = container,
                             imageFormat = imageFormat,
-                            isMp4 = isMp4,
                         )
                     }
                     require(false) { "Invalid TEX mipmap dimensions" }
