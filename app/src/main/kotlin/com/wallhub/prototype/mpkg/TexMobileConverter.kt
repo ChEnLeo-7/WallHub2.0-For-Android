@@ -1044,7 +1044,17 @@ object TexMobileConverter {
                         } else {
                             TexEntryRoute.UNSUPPORTED_RESOURCE_BUDGET
                         }
-                    else -> TexEntryRoute.UNSUPPORTED
+                    else -> {
+                        android.util.Log.w(
+                            "WallHubTex",
+                            "unsupported entry: fmt=${metadata.format} imageFormat=${metadata.imageFormat} " +
+                                "base=${metadata.baseWidth}x${metadata.baseHeight} " +
+                                "image=${metadata.imageWidth}x${metadata.imageHeight} " +
+                                "mips=${metadata.mipmapCount} compressed=${metadata.baseCompressed} " +
+                                "animTail=${metadata.animationTailLength} flags=${metadata.flags}",
+                        )
+                        TexEntryRoute.UNSUPPORTED
+                    }
                 }
             val decodedRgbaBytes =
                 if (route == TexEntryRoute.CONVERT_IMAGE_TO_ETC2) {

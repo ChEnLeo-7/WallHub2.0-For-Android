@@ -6,6 +6,9 @@ import java.security.MessageDigest
 import org.json.JSONArray
 import org.json.JSONObject
 
+internal const val PLAN_VERSION = 7
+internal const val POLICY_VERSION = 7
+
 fun MpkgConversionPreset.policy(): ConversionPolicy =
     when (this) {
         MpkgConversionPreset.COMPATIBILITY -> ConversionPolicy(stableId, textureReduction = 4, "official_high_performance")
@@ -20,14 +23,14 @@ data class ConversionPolicy(
     val textureReduction: Int,
     val retentionNotice: String,
     val losslessVisuals: Boolean = false,
-    val version: Int = 7,
+    val version: Int = PLAN_VERSION,
 ) {
     init {
         require(textureReduction in setOf(1, 2, 4)) { "Unsupported official texture reduction: $textureReduction" }
     }
 
     fun stableDescription(): String =
-        "$presetId|v$version|static=$retentionNotice|unknown=passthrough_with_warning|texture_reduction=$textureReduction|lossless_visuals=$losslessVisuals"
+        "$presetId|v$version|static=$retentionNotice|unknown=auto_convert|texture_reduction=$textureReduction|lossless_visuals=$losslessVisuals"
 }
 
 data class DeviceCapabilityProfile(
@@ -82,7 +85,7 @@ data class ConversionResourcePlan(
 }
 
 data class ConversionPlan(
-    val version: Int = 7,
+    val version: Int = PLAN_VERSION,
     val presetId: String,
     val policyVersion: Int,
     val preserveAudio: Boolean = false,
@@ -91,8 +94,8 @@ data class ConversionPlan(
     val resources: List<ConversionResourcePlan>,
 ) {
     init {
-        require(version == 6) { "Unsupported conversion plan version: $version" }
-        require(policyVersion == 6) { "Unsupported conversion policy version: $policyVersion" }
+        require(version == PLAN_VERSION) { "Unsupported conversion plan version: $version" }
+        require(policyVersion == POLICY_VERSION) { "Unsupported conversion policy version: $policyVersion" }
         require(MpkgConversionPreset.fromStableId(presetId).stableId == presetId) { "Unknown conversion preset: $presetId" }
         val paths = HashSet<String>()
         resources.forEach { resource ->
@@ -396,6 +399,13 @@ internal object WorkshopConversionPlanner {
         declaredSemantic: TextureSemantic?,
     ): Pair<ResourceStrategy, String> {
         val decision = TexMobileConverter.inspectEntryDecision(scenePackage, entry.offset, entry.length, device.maxHeapBytes)
+        // Any static raw texture (RGBA/DXT) we ship must be in a format the phone can sample. Routing is
+        // conservative and can still classify some scene artwork as unsupported, so a decodable static payload is
+        // always re-encoded to ETC2 unless the preset explicitly asks for lossless visuals.
+        val staticRawTexture = !decision.animated && decision.format in setOf(0, 4, 6, 7)
+        if (!policy.losslessVisuals && staticRawTexture && decision.route != TexEntryRoute.UNSUPPORTED_VIDEO) {
+            return ResourceStrategy.CONVERT_TO_ETC2_RGBA8_LZ4 to "static_texture_forced_etc2"
+        }
         val semantic =
             when {
                 declaredSemantic == TextureSemantic.DATA -> TextureSemantic.DATA
