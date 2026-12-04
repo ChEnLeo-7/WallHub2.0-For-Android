@@ -101,6 +101,17 @@
                     android:textStyle="bold" />
 
                 <com.wallhub.android.feature.detail.WallHubIconShadowImageButton
+                    android:id="@+id/wallhub_loop"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:background="@drawable/wallhub_player_control_chip"
+                    android:contentDescription="@string/wallhub_player_loop"
+                    android:elevation="0dp"
+                    android:padding="9dp"
+                    android:src="@drawable/wallhub_player_repeat"
+                    android:alpha="0.55" />
+
+                <com.wallhub.android.feature.detail.WallHubIconShadowImageButton
                     android:id="@+id/wallhub_mute"
                     android:layout_width="48dp"
                     android:layout_height="48dp"

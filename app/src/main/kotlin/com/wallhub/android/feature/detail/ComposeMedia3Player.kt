@@ -281,6 +281,7 @@ private class WallHubPlayerControlsBinder(
     private val speedButton = playerView.findViewById<TextView>(R.id.wallhub_playback_speed)
     private val muteButton = playerView.findViewById<ImageButton>(R.id.wallhub_mute)
     private val volumeBar = playerView.findViewById<SeekBar>(R.id.wallhub_volume)
+    private val loopButton = playerView.findViewById<ImageButton>(R.id.wallhub_loop)
     private var boundPlayer: Player? = null
     private var lastAudibleVolume = 1f
     private var speedPopup: PopupWindow? = null
@@ -289,6 +290,7 @@ private class WallHubPlayerControlsBinder(
     init {
         speedButton?.setOnClickListener(::showSpeedMenu)
         muteButton?.setOnClickListener { toggleMute() }
+        loopButton?.setOnClickListener { toggleLoop() }
         volumeBar?.setOnSeekBarChangeListener(this)
         playerView.addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
             if (right - left != oldRight - oldLeft) updateResponsiveControls(right - left)
@@ -303,6 +305,7 @@ private class WallHubPlayerControlsBinder(
         }
         updateSpeed(player.playbackParameters.speed)
         updateVolume(player.volume)
+        updateLoop(player.repeatMode)
         updateCommandAvailability(player)
         updateResponsiveControls(playerView.width)
     }
@@ -321,6 +324,10 @@ private class WallHubPlayerControlsBinder(
 
     override fun onVolumeChanged(volume: Float) {
         updateVolume(volume)
+    }
+
+    override fun onRepeatModeChanged(repeatMode: Int) {
+        updateLoop(repeatMode)
     }
 
     override fun onAvailableCommandsChanged(availableCommands: Player.Commands) {
@@ -439,6 +446,28 @@ private class WallHubPlayerControlsBinder(
         speedButton?.text = speed.toSpeedLabel()
     }
 
+    private fun toggleLoop() {
+        val player = boundPlayer ?: return
+        if (!player.isCommandAvailable(Player.COMMAND_SET_REPEAT_MODE)) return
+        player.repeatMode =
+            if (player.repeatMode == Player.REPEAT_MODE_ONE) {
+                Player.REPEAT_MODE_OFF
+            } else {
+                Player.REPEAT_MODE_ONE
+            }
+    }
+
+    private fun updateLoop(repeatMode: Int) {
+        val looping = repeatMode == Player.REPEAT_MODE_ONE
+        loopButton?.apply {
+            alpha = if (looping) 1f else IDLE_LOOP_ALPHA
+            contentDescription =
+                context.getString(
+                    if (looping) R.string.wallhub_player_loop_active else R.string.wallhub_player_loop,
+                )
+        }
+    }
+
     private fun updateVolume(volume: Float) {
         if (volume > MUTED_VOLUME_THRESHOLD) lastAudibleVolume = volume
         volumeBar?.progress = (volume * VOLUME_STEPS).roundToInt()
@@ -463,6 +492,10 @@ private class WallHubPlayerControlsBinder(
         speedButton?.isEnabled = canChangeSpeed
         speedButton?.alpha = if (canChangeSpeed) 1f else DISABLED_CONTROL_ALPHA
 
+
+        val canLoop = player.isCommandAvailable(Player.COMMAND_SET_REPEAT_MODE)
+        loopButton?.isEnabled = canLoop
+        loopButton?.alpha = if (canLoop) loopButton?.alpha ?: 1f else DISABLED_CONTROL_ALPHA
         val canChangeVolume = player.isCommandAvailable(Player.COMMAND_SET_VOLUME)
         muteButton?.isEnabled = canChangeVolume
         volumeBar?.isEnabled = canChangeVolume
@@ -629,6 +662,7 @@ private const val VOLUME_STEPS = 100
 private const val MUTED_VOLUME_THRESHOLD = 0.01f
 private const val DEFAULT_UNMUTE_VOLUME = 0.5f
 private const val DISABLED_CONTROL_ALPHA = 0.42f
+private const val IDLE_LOOP_ALPHA = 0.55f
 private const val VOLUME_BAR_MIN_WIDTH_DP = 480f
 private val HOLD_SPEED_MIN_TOP_PADDING = 16.dp
 private val HOLD_SPEED_CORNER_RADIUS = 24.dp

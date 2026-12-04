@@ -910,6 +910,8 @@
     <string name='pagination_go_to_page_number'>跳转到第 %1$d 页</string>
     <string name='pagination_previous_page'>上一页</string>
     <string name='pagination_next_page'>下一页</string>
+    <string name='wallhub_player_loop'>循环播放</string>
+    <string name='wallhub_player_loop_active'>循环播放已开启</string>
     <string name='wallhub_player_mute'>静音</string>
     <string name='wallhub_player_playback_speed'>播放速度</string>
     <string name='wallhub_player_volume'>播放音量</string>

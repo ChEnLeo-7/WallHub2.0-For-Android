@@ -929,6 +929,8 @@
     <string name='pagination_go_to_page_number'>Go to page %1$d</string>
     <string name='pagination_previous_page'>Previous page</string>
     <string name='pagination_next_page'>Next page</string>
+    <string name='wallhub_player_loop'>Loop playback</string>
+    <string name='wallhub_player_loop_active'>Loop playback on</string>
     <string name='wallhub_player_mute'>Mute</string>
     <string name='wallhub_player_playback_speed'>Playback speed</string>
     <string name='wallhub_player_volume'>Volume</string>
