@@ -225,6 +225,19 @@ internal fun HomeScreen(
     var filtersDocked by remember { mutableStateOf(false) }
     val filterDrawerModalActive = filtersOpen
     var modalFiltersActive by remember { mutableStateOf(false) }
+    // The modal drawer needs an event, not only a state change: relying on the layout's
+    // LaunchedEffect(open) to close it left the phone layout with a drawer that never closed on
+    // apply, close or back. The state is hoisted here so every close path can drive it directly.
+    val filterDrawerScope = rememberCoroutineScope()
+    val filterDrawerState =
+        rememberDrawerState(DrawerValue.Closed) { value ->
+            filtersOpen = value == DrawerValue.Open
+            true
+        }
+    val closeFilterDrawer: () -> Unit = {
+        filtersOpen = false
+        filterDrawerScope.launch { filterDrawerState.close() }
+    }
     val filterDrawerTitle = stringResource(R.string.home_filter_drawer_title)
     LaunchedEffect(modalFiltersActive, activeItemId, cardScene.closing) {
         onContextMenuActiveChanged(
@@ -235,7 +248,7 @@ internal fun HomeScreen(
         onDispose { onContextMenuActiveChanged(false) }
     }
     BackHandler(enabled = filterDrawerModalActive) {
-        filtersOpen = false
+        closeFilterDrawer()
     }
     var handledScrollToTopRequest by rememberSaveable { mutableIntStateOf(scrollToTopRequest) }
     var handledSearchToken by remember { mutableLongStateOf(state.successfulSearchToken) }
@@ -267,7 +280,7 @@ internal fun HomeScreen(
     }
     HomeAdaptiveFilterLayout(
         open = filtersOpen,
-        onOpenChanged = { filtersOpen = it },
+        drawerState = filterDrawerState,
         onDockedChanged = { filtersDocked = it },
         onModalActiveChanged = { modalFiltersActive = it },
         filterContent = { paneModifier ->
@@ -287,7 +300,7 @@ internal fun HomeScreen(
                     state = state,
                     isOpen = filterDrawerModalActive,
                     onAction = onAction,
-                    onDismiss = { filtersOpen = false },
+                    onDismiss = closeFilterDrawer,
                     title = filterDrawerTitle,
                     // Applying filters should close the home filter pane in both docked and modal layouts.
                     dismissOnApply = true,

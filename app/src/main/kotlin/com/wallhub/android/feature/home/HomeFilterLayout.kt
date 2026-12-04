@@ -7,9 +7,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.DrawerState
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ModalNavigationDrawer
-import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
@@ -56,14 +56,13 @@ internal fun FilterOptionGrid(content: @Composable () -> Unit) {
 @Composable
 internal fun HomeAdaptiveFilterLayout(
     open: Boolean,
-    onOpenChanged: (Boolean) -> Unit,
+    drawerState: DrawerState,
     onDockedChanged: (Boolean) -> Unit,
     onModalActiveChanged: (Boolean) -> Unit,
     filterContent: @Composable (Modifier) -> Unit,
     content: @Composable () -> Unit,
 ) {
     val currentFilter = androidx.compose.runtime.rememberUpdatedState(filterContent)
-    val currentOpenChanged = androidx.compose.runtime.rememberUpdatedState(onOpenChanged)
     val currentContent = androidx.compose.runtime.rememberUpdatedState(content)
     val movableContent = androidx.compose.runtime.remember {
         androidx.compose.runtime.movableContentOf { currentContent.value() }
@@ -75,10 +74,6 @@ internal fun HomeAdaptiveFilterLayout(
         val paneWidth = homeDockedFilterWidth(maxWidth)
         val docked = paneWidth != null
         androidx.compose.runtime.SideEffect { onDockedChanged(docked) }
-        val drawerState = rememberDrawerState(DrawerValue.Closed) { value ->
-            currentOpenChanged.value(value == DrawerValue.Open)
-            true
-        }
         val modalActive = !docked && (open || drawerState.currentValue == DrawerValue.Open || drawerState.targetValue == DrawerValue.Open)
         androidx.compose.runtime.SideEffect { onModalActiveChanged(modalActive) }
         androidx.compose.runtime.LaunchedEffect(open, docked) {
