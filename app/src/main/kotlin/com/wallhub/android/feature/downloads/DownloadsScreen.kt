@@ -1047,7 +1047,13 @@ private fun DownloadTaskCard(
         task.successfulConversionReportJson?.let(ConversionReportJsonCodec::decodeSummary)
     }
     val warningReport = conversionSummary?.takeIf { it.warningTotal > 0 }
-    val failureDetail = remember(task.conversionReportJson) { task.conversionReportJson.decodeConversionFailureDetail() }
+    // A failed conversion may persist only the task failure detail, without a conversion report payload. Without
+    // this fallback the failure sheet (and its copy button) never appears, which is exactly what a bug report needs.
+    val failureDetail =
+        remember(task.conversionReportJson, task.failureDetail) {
+            task.conversionReportJson.decodeConversionFailureDetail()
+                ?: task.failureDetail?.takeIf(String::isNotBlank)
+        }
     var showWarningDetails by remember(task.id) { mutableStateOf(false) }
     var showFailureDetails by remember(task.id) { mutableStateOf(false) }
     var showReconversion by remember(task.id) { mutableStateOf(false) }

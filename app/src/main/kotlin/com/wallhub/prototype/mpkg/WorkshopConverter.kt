@@ -917,10 +917,14 @@ object WorkshopConverter {
         val sceneEntry = archive.entries.firstOrNull { it.path.equals("scene.json", ignoreCase = true) } ?: return
         val text = archive.readBytes(sceneEntry, MAX_SCENE_REFERENCE_SCAN_BYTES).toString(Charsets.UTF_8)
         val producedLower = produced.map { it.lowercase(Locale.ROOT) }.toHashSet()
+        // Engine-provided assets (for example models/util/solidlayer.json) are referenced by scenes but never
+        // shipped in the package. Only a reference that the source package actually carried has to survive.
+        val sourceLower = archive.entries.map { it.path.lowercase(Locale.ROOT) }.toHashSet()
         val missing =
             sceneReference.findAll(text)
                 .map { it.groupValues[1].replace('\\', '/') }
                 .filter { reference -> packagedReferenceRoots.any { reference.startsWith(it, ignoreCase = true) } }
+                .filter { reference -> reference.lowercase(Locale.ROOT) in sourceLower }
                 .filterNot { reference -> reference.lowercase(Locale.ROOT) in producedLower }
                 .map { it }
                 .toSortedSet()
