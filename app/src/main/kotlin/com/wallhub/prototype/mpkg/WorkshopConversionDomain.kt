@@ -6,8 +6,8 @@ import java.security.MessageDigest
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal const val PLAN_VERSION = 8
-internal const val POLICY_VERSION = 8
+internal const val PLAN_VERSION = 9
+internal const val POLICY_VERSION = 9
 
 fun MpkgConversionPreset.policy(): ConversionPolicy =
     when (this) {
@@ -403,7 +403,14 @@ internal object WorkshopConversionPlanner {
         // conservative and can still classify some scene artwork as unsupported, so a decodable static payload is
         // always re-encoded to ETC2 unless the preset explicitly asks for lossless visuals.
         val staticRawTexture = !decision.animated && decision.format in setOf(0, 4, 6, 7)
-        if (!policy.losslessVisuals && staticRawTexture && decision.route != TexEntryRoute.UNSUPPORTED_VIDEO) {
+        val staticConvertibleRoute =
+            decision.route in
+                setOf(
+                    TexEntryRoute.CONVERT_IMAGE_TO_ETC2,
+                    TexEntryRoute.CONVERT_IN_MEMORY,
+                    TexEntryRoute.UNSUPPORTED_RESOURCE_BUDGET,
+                )
+        if (!policy.losslessVisuals && staticRawTexture && staticConvertibleRoute) {
             return ResourceStrategy.CONVERT_TO_ETC2_RGBA8_LZ4 to "static_texture_forced_etc2"
         }
         val semantic =
