@@ -263,6 +263,11 @@ fun FormalWallHubApp(
                         homeBottomBarAutoHideEnabled = preferences.homeBottomBarAutoHide,
                         onHomeBottomNavigationCollapsedChanged = { homeBottomNavigationCollapsed = it },
                         onNavigateTo = navigateTo,
+                        onHomeReturn = {
+                            if (!navController.popBackStack(HomeDestination, inclusive = false)) {
+                                navController.navigateToTopLevelDestination(TopLevelDestination.HOME)
+                            }
+                        },
                         navController = navController,
                         homeScrollRequest = homeScrollRequest,
                         homeResetRequest = homeResetRequest,
