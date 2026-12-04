@@ -6,8 +6,8 @@ import java.security.MessageDigest
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal const val PLAN_VERSION = 7
-internal const val POLICY_VERSION = 7
+internal const val PLAN_VERSION = 8
+internal const val POLICY_VERSION = 8
 
 fun MpkgConversionPreset.policy(): ConversionPolicy =
     when (this) {
@@ -427,7 +427,8 @@ internal object WorkshopConversionPlanner {
                 // Unknown semantic textures are visual artwork in practice. Converting them keeps the official
                 // behaviour; a passthrough would ship a desktop-only pixel format that mobile GPUs cannot sample.
                 decision.format in setOf(8, 9) ->
-                    ResourceStrategy.CONVERT_TO_RGBA8888_LZ4 to "semantic_texture_lossless_rgba"
+                    // RG88/R8 carry flow-mask data sampled as `.rg`; the official package copies them untouched.
+                    ResourceStrategy.PASSTHROUGH to "texture_rg_channels_passthrough"
                 decision.route in
                     setOf(
                         TexEntryRoute.CONVERT_IMAGE_TO_ETC2,
@@ -465,7 +466,7 @@ internal object WorkshopConversionPlanner {
             TexEntryRoute.UNSUPPORTED_RESOURCE_BUDGET,
             -> when {
                 decision.format in setOf(8, 9) ->
-                    ResourceStrategy.CONVERT_TO_RGBA8888_LZ4 to "texture_requires_rgba8888_lz4"
+                    ResourceStrategy.PASSTHROUGH to "texture_rg_channels_passthrough"
                 policy.losslessVisuals -> ResourceStrategy.CONVERT_TO_RGBA8888_LZ4 to "extreme_lossless_visuals"
                 policy.textureReduction > 1 && decision.boundedStaticPngOrJpeg ->
                     ResourceStrategy.DOWNSAMPLE_TO_ETC2 to "official_texture_reduction_${policy.textureReduction}x_etc2"

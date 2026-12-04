@@ -16,7 +16,7 @@ import kotlin.test.assertTrue
 
 class TexConversionMemoryModelTest {
     @Test
-    fun `planned R8 depth texture is admitted by execution budget`() {
+    fun `planned R8 depth texture is passed through like the official package`() {
         val root = Files.createTempDirectory("wallhub-r8-admission").toFile()
         try {
             root.resolve("preview.jpg").writeBytes(byteArrayOf(1))
@@ -50,7 +50,7 @@ class TexConversionMemoryModelTest {
             }
             val plan = WorkshopConverter.plan(root, MpkgConversionPreset.HIGH_QUALITY, DeviceCapabilityProfile(256L * 1024 * 1024))
             val resource = plan.resources.single()
-            assertEquals(ResourceStrategy.CONVERT_TO_RGBA8888_LZ4, resource.strategy)
+            assertEquals(ResourceStrategy.PASSTHROUGH, resource.strategy)
             val entry = PkgReader.readIndex(source).entries.single()
             val peak = TexMobileConverter.estimateConversionPeakBytes(source, entry.offset, entry.length, resource.strategy)
             val admitted = MemoryWeightedResourcePipeline(2, 160L * 1024 * 1024)
