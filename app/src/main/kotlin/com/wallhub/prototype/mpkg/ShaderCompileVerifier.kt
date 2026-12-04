@@ -212,7 +212,6 @@ internal object ShaderCompileVerifier {
             "uniform float g_AudioSpectrum32Left[32];",
             "uniform float g_AudioSpectrum32Right[32];",
             "void main() {",
-            "    vec4 base = texture2D(g_Texture0, v_TexCoord);",
             "    float cell = 1.0 / 32.0;",
             "    float d = abs(v_TexCoord.y - 0.5) * 2.0;",
             "    float w = max(0.35 * cell * 0.5, 0.001);",
@@ -220,13 +219,13 @@ internal object ShaderCompileVerifier {
             "    for (int i = 0; i < 32; i++) {",
             "        float band = clamp((g_AudioSpectrum32Left[i] + g_AudioSpectrum32Right[i]) * 0.5, 0.0, 1.0);",
             "        float bx = abs(v_TexCoord.x - (float(i) + 0.5) * cell);",
-            "        float barH = band * 0.5;",
+            "        float barH = max(band * 0.5, 0.02);",
             "        float barX = 1.0 - smoothstep(w - 0.01, w + 0.01, bx);",
             "        float barY = 1.0 - smoothstep(barH - 0.01, barH + 0.01, d);",
             "        mask = max(mask, barX * barY);",
             "    }",
             "    vec3 bar = vec3(0.10, 0.75, 1.0);",
-            "    gl_FragColor = vec4(mix(base.rgb, bar, mask), base.a);",
+            "    gl_FragColor = vec4(bar, mask);",
             "}",
         ).joinToString("\n") + "\n"
     fun transparentFragmentStub(): String =
