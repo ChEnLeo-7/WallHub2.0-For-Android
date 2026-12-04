@@ -331,7 +331,7 @@ private fun AppearanceSettingsContent(
                     summary = stringResource(R.string.settings_home_filters_remembered_description),
                     checked = preferences.homeFiltersRemembered,
                     onCheckedChange = onHomeFiltersRememberedChange,
-                    iconContent = { SettingsPreferenceIcon(Icons.Outlined.FilterAlt) },
+                    iconContent = { SettingsPreferenceIcon(Icons.Outlined.FilterList) },
                 )
             }
             if (preferences.visualStyle == VisualStyle.MATERIAL3_EXPRESSIVE) {
