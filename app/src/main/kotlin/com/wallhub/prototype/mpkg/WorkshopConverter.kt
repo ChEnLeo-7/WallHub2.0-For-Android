@@ -434,6 +434,7 @@ object WorkshopConverter {
                                 val transformed = File(transformedDirectory, "$index-etc2.tex")
                                 val request = checkpointRequest(entry, strategy, sourceSha256)
                                 val reused = resourceCheckpoint?.reuse(request)?.takeIf(::isVerifiedTexture)
+                                var failureReason: String? = null
                                 val product =
                                     reused ?: run {
                                         val result =
@@ -442,6 +443,7 @@ object WorkshopConverter {
                                             } else {
                                                 TexMobileConverter.convertStaticToEtc2File(scenePackage, entry.offset, entry.length, transformed, checkCancellation)
                                             }
+                                        failureReason = if (result.converted) null else result.reason
                                         transformed.takeIf { result.converted && isVerifiedTexture(it) }
                                             ?.let { checkpointProduct(request, it) }
                                     }
@@ -450,7 +452,10 @@ object WorkshopConverter {
                                     putEntry(MpkgInputEntry(entry.path, FilePayload(product)))
                                 } else {
                                     transformed.delete()
-                                    error("Known visual texture could not be converted to a mobile ETC2 payload: ${entry.path} (${result.reason})")
+                                    error(
+                                        "Known visual texture could not be converted to a mobile ETC2 payload: " +
+                                            "${entry.path} (${failureReason ?: "checkpoint rejected"})",
+                                    )
                                 }
                             }
                             ResourceStrategy.DOWNSAMPLE_TO_ETC2 -> {
