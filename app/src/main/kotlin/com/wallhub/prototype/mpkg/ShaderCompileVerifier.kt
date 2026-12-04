@@ -181,10 +181,12 @@ internal object ShaderCompileVerifier {
     }
 
     /** A fragment shader that contributes nothing, used when a rewritten audio effect cannot compile. */
+    const val TRANSPARENT_STUB_MARKER = "// wallhub-transparent-stub"
+
     fun transparentFragmentStub(): String =
         String.format(
             Locale.ROOT,
-            "precision mediump float;\nuniform sampler2D g_Texture0;\nvarying vec2 v_TexCoord;\n" +
+            "$TRANSPARENT_STUB_MARKER\nprecision mediump float;\nuniform sampler2D g_Texture0;\nvarying vec2 v_TexCoord;\n" +
                 "void main() { gl_FragColor = vec4(0.0); }\n",
         )
 }

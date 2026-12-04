@@ -534,7 +534,7 @@ internal class FormalWorkshopConversionWorker(
             sourceIdentity = "pkg:${sourceIdentity.packageLength}:${sourceIdentity.indexDigest}",
             presetId = presetId,
             preserveAudio = preserveAudio,
-            converterVersion = "v4-extreme-lossless-visuals",
+            converterVersion = "v5-shader-error-repair",
         )
     }
 

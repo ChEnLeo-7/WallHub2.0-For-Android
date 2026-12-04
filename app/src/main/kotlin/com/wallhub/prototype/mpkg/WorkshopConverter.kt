@@ -622,9 +622,10 @@ object WorkshopConverter {
                                 // and re-verify: a repair is kept only when it removes at least one error, so the
                                 // compiler stays the judge.
                                 var packaged: String = checkNotNull(rewritten)
-                                val compileError = repairShaderAgainstDriver(entry.path, packaged).also { result ->
-                                    packaged = result.first
-                                }.second
+                                val repair = repairShaderAgainstDriver(entry.path, packaged)
+                                packaged = repair.first
+                                val compileError = repair.second
+                                val repairRounds = repair.third
                                 if (compileError != null) {
                                     // A shader that pulls functions from an include cannot be verified here: the
                                     // verifier expands only the blending helper. Treat that shape as inconclusive
@@ -643,8 +644,18 @@ object WorkshopConverter {
                                         }
                                     }
                                 }
+                                if (repairRounds > 0) warn("shader_repaired", entry.path)
                                 val transformed = File(transformedDirectory, "$index.$extension")
                                 transformed.writeText(packaged, Charsets.UTF_8)
+                                // Conversion diagnostics: one line per shader states whether the compiler accepted
+                                // it, how many repair rounds ran and whether the pass was stubbed. Without it a
+                                // silently dropped pass cannot be told apart from a clean one in a bug report.
+                                android.util.Log.i(
+                                    "WallHubShader",
+                                    "${entry.path} compiled=${compileError == null} " +
+                                        "repaired=$repairRounds stubbed=${packaged.contains(ShaderCompileVerifier.TRANSPARENT_STUB_MARKER)} " +
+                                        "error=${compileError?.lineSequence()?.firstOrNull().orEmpty()}",
+                                )
                                 checkCancellation()
                                 require(isVerifiedShader(transformed)) { "Rewritten shader verification failed: ${entry.path}" }
                                 val product = checkpointProduct(request, transformed)
@@ -863,7 +874,7 @@ object WorkshopConverter {
     private fun repairShaderAgainstDriver(
         path: String,
         source: String,
-    ): Pair<String, String?> {
+    ): Triple<String, String?, Int> {
         var packaged = source
         var compileError = runCatching { ShaderCompileVerifier.verify(path, packaged) }.getOrNull()
         var rounds = 0
@@ -881,7 +892,7 @@ object WorkshopConverter {
             compileError = nextError
             rounds += 1
         }
-        return packaged to compileError
+        return Triple(packaged, compileError, rounds)
     }
 
     private fun isVerifiedShader(file: File): Boolean =

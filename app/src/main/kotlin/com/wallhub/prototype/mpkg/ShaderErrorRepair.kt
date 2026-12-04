@@ -9,7 +9,7 @@ package com.wallhub.prototype.mpkg
  * reaches the package.
  */
 internal object ShaderErrorRepair {
-    private val errorLine = Regex("""ERROR:\s*0:(\d+):\s*(.*)""")
+    private val errorLine = Regex("""(?:ERROR:\s*)?0:(\d+):\s*(.*)""")
     private val integerLiteralAfterOperator = Regex("""([-+*/]\s*)(\d+)(?![\d.])""")
     private val integerLiteralBeforeOperator = Regex("""(?<![\w.])(\d+)(\s*[-+*/])""")
     private val indexedAccess = Regex("""([A-Za-z_][A-Za-z0-9_]*)\s*\[([^\]]+)\]""")
@@ -17,7 +17,7 @@ internal object ShaderErrorRepair {
     private val bareInteger = Regex("""-?\d+""")
 
     fun errorCount(log: String): Int =
-        log.lineSequence().count { it.trimStart().startsWith("ERROR:") }
+        log.lineSequence().count { it.contains("ERROR:") || it.trimStart().startsWith("0:") }
 
     /** Null when no error maps to a known repair, so the caller stops instead of rewriting blindly. */
     @Suppress("LoopWithTooManyJumpStatements")
