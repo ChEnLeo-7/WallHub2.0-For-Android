@@ -78,6 +78,12 @@ internal object ShaderCompileVerifier {
         defines.append("#define texSample2D(s, uv) texture2D(s, uv)\n")
         defines.append("#define saturate(x) clamp((x), 0.0, 1.0)\n")
         defines.append("#define ApplyBlending(mode, base, blend, factor) mix(base, blend, factor)\n")
+        defines.append("#define CAST2(x) vec2(x)\n")
+        defines.append("#define CAST3(x) vec3(x)\n")
+        defines.append("#define CAST4(x) vec4(x)\n")
+        defines.append("vec4 mul(vec4 v, mat4 m) { return m * v; }\n")
+        defines.append("vec3 mul(vec3 v, mat3 m) { return m * v; }\n")
+        defines.append("vec2 mul(vec2 v, mat2 m) { return m * v; }\n")
         comboDefaults.findAll(source).forEach { match ->
             val name = match.groupValues[1]
             val value = match.groupValues[2]

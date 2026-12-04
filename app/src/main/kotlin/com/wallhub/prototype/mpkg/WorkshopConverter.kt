@@ -874,7 +874,9 @@ object WorkshopConverter {
             val nextError = runCatching { ShaderCompileVerifier.verify(path, repaired) }.getOrNull()
             val errorsBefore = ShaderErrorRepair.errorCount(error)
             val errorsAfter = nextError?.let(ShaderErrorRepair::errorCount) ?: 0
-            if (nextError != null && errorsAfter >= errorsBefore) break
+            // A fix is kept when it does not increase the error count: the remaining errors often come from
+            // engine-only macros or includes the verifier cannot supply, and would otherwise mask a correct fix.
+            if (nextError != null && errorsAfter > errorsBefore) break
             packaged = repaired
             compileError = nextError
             rounds += 1
