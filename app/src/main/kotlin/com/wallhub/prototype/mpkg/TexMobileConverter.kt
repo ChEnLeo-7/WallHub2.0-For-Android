@@ -332,9 +332,8 @@ object TexMobileConverter {
             require(metadata.flags and (TEX_FLAG_GIF or TEX_FLAG_VIDEO) == 0 && !metadata.isMp4) { ANIMATED_TEXTURE_REASON }
             require(metadata.imageFormat < 0 && metadata.animationTailLength == 0L) { "TEX is not a static native texture" }
             require(metadata.format in CONVERTIBLE_STATIC_FORMATS) { "Unsupported static TEX format ${metadata.format}" }
-            require(metadata.baseWidth == metadata.imageWidth && metadata.baseHeight == metadata.imageHeight) {
-                "TEX base mipmap does not match texture dimensions"
-            }
+            // The base mipmap may be padded beyond the logical image (for example 3968x2176 storage for a
+            // 3915x2160 image). Decode at the base size and crop to the logical size, exactly as the RGBA path does.
             val width = metadata.imageWidth
             val height = metadata.imageHeight
             val alignedWidth = etc2BlockAligned(width)
