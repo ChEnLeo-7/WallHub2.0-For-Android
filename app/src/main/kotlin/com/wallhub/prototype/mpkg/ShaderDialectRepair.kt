@@ -10,6 +10,12 @@ package com.wallhub.prototype.mpkg
  * than shipped broken.
  */
 internal object ShaderDialectRepair {
+    private val floatArrayDeclaration =
+        Regex(
+            """(?<![A-Za-z0-9_])(?:uniform[ \t]+|varying[ \t]+|attribute[ \t]+)?float[ \t]+([A-Za-z_][A-Za-z0-9_]*)[ \t]*\[""",
+        )
+    private val floatDeclaration = Regex("""(?<![A-Za-z0-9_])float[ \t]+([A-Za-z_][A-Za-z0-9_]*)""")
+
     fun repair(source: String): String {
         var output = source.replace(Regex("(?m)^([ \\t]*#[ \\t]*(?:if|elif)\\b[^\\n;]*);[ \\t]*$"), "$1")
         val vectorNames =
@@ -69,6 +75,75 @@ internal object ShaderDialectRepair {
                         "if (wi == int(i)) { $target = saturate(mix($left[wi], $right[wi], 0.5)); } }"
                 }
         }
+        output = rewriteFloatArrayIndices(output)
         return output
+    }
+
+    /**
+     * GLSL ES has no implicit index conversion and no two-dimensional float arrays.
+     *
+     * Wallpaper Engine injects the spectrum as `float4[16]`, so authors who declare `uniform float arr[64]`
+     * and read `arr[i / 4][i % 4]` write valid HLSL and invalid GLSL; a float expression used directly as an
+     * index fails the same way. Both forms silently kill the pass, which is how a solid layer ends up as an
+     * opaque block, so they are rewritten to the packed one-dimensional access the driver accepts.
+     */
+    @Suppress("CyclomaticComplexMethod", "LoopWithTooManyJumpStatements")
+    private fun rewriteFloatArrayIndices(source: String): String {
+        val arrayNames =
+            floatArrayDeclaration.findAll(source).map { it.groupValues[1] }.toSet()
+        if (arrayNames.isEmpty()) return source
+        val floatNames = floatDeclaration.findAll(source).map { it.groupValues[1] }.toSet()
+        val namePattern = Regex("(?<![A-Za-z0-9_])(" + arrayNames.joinToString("|") { Regex.escape(it) } + ")[ \\t]*\\[")
+        val output = StringBuilder(source.length)
+        var cursor = 0
+        while (true) {
+            val match = namePattern.find(source, cursor) ?: break
+            val open = match.range.last
+            val close = matchingBracket(source, open)
+            if (close < 0) break
+            val firstIndex = source.substring(open + 1, close)
+            var next = close + 1
+            while (next < source.length && source[next].isWhitespace()) next += 1
+            if (next < source.length && source[next] == '[') {
+                val closeSecond = matchingBracket(source, next)
+                if (closeSecond < 0) break
+                val secondIndex = source.substring(next + 1, closeSecond)
+                output.append(source, cursor, match.range.first)
+                output.append("${match.groupValues[1]}[int(($firstIndex)) * 4 + int(($secondIndex))]")
+                cursor = closeSecond + 1
+                continue
+            }
+            val trimmed = firstIndex.trim()
+            val isFloatish =
+                trimmed.contains('.') ||
+                    (trimmed.matches(Regex("[A-Za-z_][A-Za-z0-9_]*")) && trimmed in floatNames)
+            val alreadyInteger = trimmed.startsWith("int(") || trimmed.matches(Regex("-?\\d+"))
+            if (isFloatish && !alreadyInteger) {
+                output.append(source, cursor, match.range.first)
+                output.append("${match.groupValues[1]}[int($trimmed)]")
+            } else {
+                output.append(source, cursor, close + 1)
+            }
+            cursor = close + 1
+        }
+        output.append(source, cursor, source.length)
+        return output.toString()
+    }
+
+    private fun matchingBracket(
+        source: String,
+        open: Int,
+    ): Int {
+        var depth = 0
+        for (position in open until source.length) {
+            when (source[position]) {
+                '[' -> depth += 1
+                ']' -> {
+                    depth -= 1
+                    if (depth == 0) return position
+                }
+            }
+        }
+        return -1
     }
 }

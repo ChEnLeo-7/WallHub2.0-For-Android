@@ -142,6 +142,24 @@ class ShaderCompatibilityTest {
     }
 
     @Test
+    fun `vec return expression promotes vector integer arithmetic`() {
+        // Simple_Audio_Bars keeps `* 1` inside a function that returns vec2; GLSL ES rejects the integer
+        // operand and the whole audio-visualizer pass disappears on the device.
+        val source =
+            """
+            uniform vec2 g_Offset;
+            uniform vec2 g_Scale;
+            vec2 applyFx(vec2 v) {
+            	return (v + g_Offset) * 1 / g_Scale + CAST2(0.5);
+            }
+            """.trimIndent()
+
+        val rewritten = ShaderCompatibility.rewrite(source)
+
+        assertTrue(rewritten.contains("* 1.0 /"), rewritten)
+    }
+
+    @Test
     fun `swizzle assignment right hand side promotes vector integer arithmetic`() {
         // The X-Ray vertex shader keeps `pointer * 2 - 1` inside a constructor argument of a swizzle
         // assignment; GLSL ES rejects the integer operands, so the pass is dropped on the device and the

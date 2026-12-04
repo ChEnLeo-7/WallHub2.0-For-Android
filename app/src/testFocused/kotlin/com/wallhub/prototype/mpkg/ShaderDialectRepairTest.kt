@@ -73,4 +73,27 @@ class ShaderDialectRepairTest {
 
         assertEquals(source, ShaderDialectRepair.repair(source))
     }
+
+    @Test
+    fun `a float expression used as an array index is wrapped`() {
+        val source =
+            """
+            uniform float spectrum[64];
+            float index = floor(v_TexCoord.x * 64.0);
+            float value = spectrum[index];
+            """.trimIndent()
+
+        val repaired = ShaderDialectRepair.repair(source)
+
+        assertTrue(repaired.contains("spectrum[int(index)]"), repaired)
+    }
+
+    @Test
+    fun `a packed two dimensional float index becomes a flat index`() {
+        val source = "uniform float arr[64];\nfloat value = arr[i / 4][i % 4];"
+
+        val repaired = ShaderDialectRepair.repair(source)
+
+        assertTrue(repaired.contains("arr[int((i / 4)) * 4 + int((i % 4))]"), repaired)
+    }
 }

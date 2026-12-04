@@ -616,24 +616,33 @@ object WorkshopConverter {
                             } else {
                                 checkCancellation()
                                 if (rewritten != original) rewrittenShaders.incrementAndGet()
-                                // Compile what is about to be packaged. A desktop-only construct that still slips
-                                // through the repair reaches the device as a dropped pass, and the layer underneath
-                                // it renders as an opaque block. Only the audio visualizer family is stubbed: for
-                                // those, a transparent pass is strictly better than the white block, while every
-                                // other shader keeps its source and the failure is recorded instead.
-                                val compileError =
-                                    runCatching {
-                                        ShaderCompileVerifier.verify(entry.path, rewritten)
-                                    }.getOrNull()
+                                // Compile what is about to be packaged. A construct the rules still miss would
+                                // reach the device as a dropped pass, and the layer underneath it renders as an
+                                // opaque block. When the driver reports a repairable error, fix the reported line
+                                // and re-verify: a repair is kept only when it removes at least one error, so the
+                                // compiler stays the judge.
+                                var packaged: String = checkNotNull(rewritten)
+                                val compileError = repairShaderAgainstDriver(entry.path, packaged).also { result ->
+                                    packaged = result.first
+                                }.second
                                 if (compileError != null) {
-                                    warn("shader_compile_failed", entry.path)
-                                }
-                                val packaged =
-                                    if (compileError != null && entry.path.endsWith(".frag") && rewritten.contains("g_AudioSpectrum")) {
-                                        ShaderCompileVerifier.transparentFragmentStub()
-                                    } else {
-                                        rewritten
+                                    // A shader that pulls functions from an include cannot be verified here: the
+                                    // verifier expands only the blending helper. Treat that shape as inconclusive
+                                    // instead of reporting a failure (or stubbing) a shader that may be fine.
+                                    val includeLimited =
+                                        packaged.contains("#include") &&
+                                            compileError.contains("no matching overloaded function")
+                                    if (!includeLimited) {
+                                        warn("shader_compile_failed", entry.path)
+                                        // Only the audio visualizer family is stubbed: for those, a transparent
+                                        // pass is strictly better than the opaque block the dropped pass
+                                        // exposes. Every other shader keeps its source and the failure stays
+                                        // in the report.
+                                        if (entry.path.endsWith(".frag") && packaged.contains("g_AudioSpectrum")) {
+                                            packaged = ShaderCompileVerifier.transparentFragmentStub()
+                                        }
                                     }
+                                }
                                 val transformed = File(transformedDirectory, "$index.$extension")
                                 transformed.writeText(packaged, Charsets.UTF_8)
                                 checkCancellation()
@@ -843,6 +852,35 @@ object WorkshopConverter {
         runCatching {
             file.isFile && TexMobileConverter.inspectEntryRoute(file, 0L, file.length()).isVerifiedPassthroughRoute()
         }.getOrDefault(false)
+
+    /**
+     * Compiles the rewritten shader and lets the driver's own error lines drive the repair.
+     *
+     * A candidate is kept only when the next compile reports fewer errors, so a wrong guess never reaches the
+     * package: the compiler stays the judge. Null error means the shader compiled.
+     */
+    @Suppress("LoopWithTooManyJumpStatements")
+    private fun repairShaderAgainstDriver(
+        path: String,
+        source: String,
+    ): Pair<String, String?> {
+        var packaged = source
+        var compileError = runCatching { ShaderCompileVerifier.verify(path, packaged) }.getOrNull()
+        var rounds = 0
+        while (rounds < MAX_SHADER_REPAIR_ROUNDS) {
+            val error = compileError ?: break
+            val repaired = ShaderErrorRepair.apply(packaged, error) ?: break
+            if (repaired == packaged) break
+            val nextError = runCatching { ShaderCompileVerifier.verify(path, repaired) }.getOrNull()
+            val errorsBefore = ShaderErrorRepair.errorCount(error)
+            val errorsAfter = nextError?.let(ShaderErrorRepair::errorCount) ?: 0
+            if (nextError != null && errorsAfter >= errorsBefore) break
+            packaged = repaired
+            compileError = nextError
+            rounds += 1
+        }
+        return packaged to compileError
+    }
 
     private fun isVerifiedShader(file: File): Boolean =
         runCatching {
@@ -1123,6 +1161,8 @@ object ShaderCompatibility {
         Regex("""(?:uniform\s+|attribute\s+|varying\s+|const\s+)?float\s+([A-Za-z_][A-Za-z0-9_]*)""")
     private val floatFunctionDeclaration =
         Regex("""\bfloat\s+[A-Za-z_][A-Za-z0-9_]*\s*\([^;]*\)\s*\{""")
+    private val vectorFunctionDeclaration =
+        Regex("""\bvec[234]\s+[A-Za-z_][A-Za-z0-9_]*\s*\([^;]*\)\s*\{""")
     private val floatLiteral = Regex("""\d+\.\d*|\.\d+""")
     private val integerLiteral = Regex("""\d+""")
     private val mixCall = Regex("""(?<![A-Za-z0-9_])mix\(""")
@@ -1376,16 +1416,26 @@ object ShaderCompatibility {
      * literals while retaining actual integer control flow and array indices. This bounded pass does the same
      * only when the assignment target or function return type is known to be float.
      */
+    @Suppress("CyclomaticComplexMethod")
     private fun rewriteScalarFloatContexts(source: String): String {
         val floatNames = floatDeclaration.findAll(source).map { it.groupValues[1] }.toSet()
-        if (floatNames.isEmpty() && !floatFunctionDeclaration.containsMatchIn(source)) return source
+        if (
+            floatNames.isEmpty() &&
+            !floatFunctionDeclaration.containsMatchIn(source) &&
+            !vectorFunctionDeclaration.containsMatchIn(source)
+        ) {
+            return source
+        }
         var braceDepth = 0
         var floatFunctionDepth: Int? = null
+        var vectorFunctionDepth: Int? = null
         return rewriteShaderLinesPreservingSeparators(source) { line ->
             val code = line.substringBefore("//")
             val comment = line.substring(code.length)
             val startsFloatFunction = floatFunctionDeclaration.containsMatchIn(code)
+            val startsVectorFunction = vectorFunctionDeclaration.containsMatchIn(code)
             val inFloatFunction = startsFloatFunction || floatFunctionDepth?.let { braceDepth >= it } == true
+            val inVectorFunction = startsVectorFunction || vectorFunctionDepth?.let { braceDepth >= it } == true
             val assignment = scalarAssignment.find(code)
             val rewrittenCode =
                 when {
@@ -1398,13 +1448,21 @@ object ShaderCompatibility {
                         floatReturn.replace(code) { match ->
                             match.groupValues[1] + promoteIntegerLiteralsInFloatExpression(match.groupValues[2])
                         }
+                    // VecN returns are float contexts too. `Simple_Audio_Bars` keeps `(v + g_Offset) * 1 / g_Scale`
+                    // inside `vec2 applyFx(...)`, which is how a `vec2 * int` reaches the device and kills the pass.
+                    inVectorFunction ->
+                        floatReturn.replace(code) { match ->
+                            match.groupValues[1] + promoteIntegerLiteralsInFloatExpression(match.groupValues[2])
+                        }
                     else -> code
                 }
             val opens = code.count { it == '{' }
             val closes = code.count { it == '}' }
             if (startsFloatFunction && opens > 0) floatFunctionDepth = braceDepth + 1
+            if (startsVectorFunction && opens > 0) vectorFunctionDepth = braceDepth + 1
             braceDepth += opens - closes
             if (floatFunctionDepth?.let { braceDepth < it } == true) floatFunctionDepth = null
+            if (vectorFunctionDepth?.let { braceDepth < it } == true) vectorFunctionDepth = null
             rewrittenCode + comment
         }
     }
@@ -1704,5 +1762,6 @@ internal fun estimateNonTextureResourcePeakBytes(
 private const val SHADER_CANCELLATION_POLL_CHARS = 4096
 private const val MAX_SHADER_NESTED_CALL_DEPTH = 16
 private const val MAX_SHADER_MIX_SCAN_MULTIPLIER = 32L
+private const val MAX_SHADER_REPAIR_ROUNDS = 4
 private const val COPY_BUFFER_SIZE = 1024 * 1024
 private const val MAX_WARNING_DETAILS = 100
