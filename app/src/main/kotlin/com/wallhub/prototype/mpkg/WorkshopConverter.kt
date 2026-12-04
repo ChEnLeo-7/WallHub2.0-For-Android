@@ -260,20 +260,6 @@ object WorkshopConverter {
             fun putEntry(entry: MpkgInputEntry) {
                 entriesByPath[entry.path] = entry
             }
-            fun fallbackToSource(
-                entry: IndexedPkgEntry,
-                transformed: File,
-                code: String,
-                workerCancellation: () -> Unit,
-            ) {
-                transformed.delete()
-                digestFileSlice(scenePackage, entry.offset, entry.length, workerCancellation)
-                putEntry(MpkgInputEntry(entry.path, FileSlicePayload(scenePackage, entry.offset, entry.length)))
-                copiedTextures.incrementAndGet()
-                warn(code, entry.path)
-                actualOutcomes[entry.path] =
-                    ConversionResourceOutcome(entry.path, ResourceStrategy.PASSTHROUGH_WITH_WARNING, code)
-            }
             val maxHeapBytes = plan?.device?.maxHeapBytes ?: Runtime.getRuntime().maxMemory()
             val memoryBudgetBytes = Math.multiplyExact(maxHeapBytes, 5L) / 8L
             val conversionPolicy = plan?.let { MpkgConversionPreset.fromStableId(it.presetId).policy() }
@@ -579,7 +565,13 @@ object WorkshopConverter {
                                     convertedTextures.incrementAndGet()
                                     putEntry(MpkgInputEntry(entry.path, FilePayload(product)))
                                 } else {
-                                    fallbackToSource(entry, transformed, "texture_conversion_failed", checkCancellation)
+                                    warn("texture_conversion_failed", entry.path)
+                                    // A source-format texture (DXT/BC/RGBA) can be unreadable on mobile GPUs, so
+                                    // shipping it trades a conversion error for a broken wallpaper. Fail instead.
+                                    error(
+                                        "Texture conversion failed for ${entry.path}; " +
+                                            "refuse to package a source-format texture",
+                                    )
                                 }
                             }
                             ResourceStrategy.REJECT -> error("Texture ${entry.path} is rejected by the conversion plan")
@@ -673,15 +665,27 @@ object WorkshopConverter {
                             require(planned.strategy == ResourceStrategy.REWRITE_SCENE_SETTINGS) {
                                 "Scene settings require an explicit rewrite strategy"
                             }
-                            // The official mobile exporter ships scene.json byte-identical to the source; texture
-                            // reduction is applied to the textures themselves, not advertised in the scene. Keep the
-                            // same behaviour so a converted package matches the reference output.
-                            putEntry(
-                                MpkgInputEntry(
-                                    entry.path,
-                                    FileSlicePayload(scenePackage, entry.offset, entry.length),
-                                ),
-                            )
+                            // The official exporter only advertises texture reduction when it actually downscales
+                            // (balanced/compatibility presets). High quality keeps the scene byte-identical.
+                            val reduction = MpkgConversionPreset.fromStableId(plan.presetId).policy().textureReduction
+                            if (reduction > 1) {
+                                val transformed = File(transformedDirectory, "$index-scene.json")
+                                StreamingSceneJson.rewriteTextureReduction(
+                                    source = scenePackage,
+                                    entry = entry,
+                                    textureReduction = reduction,
+                                    output = transformed,
+                                    checkCancellation = checkCancellation,
+                                )
+                                putEntry(MpkgInputEntry(entry.path, FilePayload(transformed)))
+                            } else {
+                                putEntry(
+                                    MpkgInputEntry(
+                                        entry.path,
+                                        FileSlicePayload(scenePackage, entry.offset, entry.length),
+                                    ),
+                                )
+                            }
                             actualOutcomes[entry.path] =
                                 ConversionResourceOutcome(entry.path, ResourceStrategy.REWRITE_SCENE_SETTINGS, planned.reason)
                         } else {
@@ -700,6 +704,7 @@ object WorkshopConverter {
             require(completedPaths == archive.entries.map(IndexedPkgEntry::path)) {
                 "Resource pipeline did not preserve archive ordinal order"
             }
+            requireSceneReferencesResolved(archive, entriesByPath.keys)
             if (presetDependency != null) {
                 presetResolution.presetRoots.asReversed().forEach { presetRoot ->
                     val dependencyPath = File(presetRoot, PRESET_DEPENDENCY_DIRECTORY_NAME).canonicalFile.toPath()
@@ -895,6 +900,34 @@ object WorkshopConverter {
         return Triple(packaged, compileError, rounds)
     }
 
+    private val sceneReference =
+        Regex("\"([^\"]+\\.(?:tex|json|mdl|ogg|mp3|mp4|webm|png|jpe?g))\"", RegexOption.IGNORE_CASE)
+    private val packagedReferenceRoots =
+        listOf("materials/", "shaders/", "models/", "effects/", "particles/", "scenes/", "presets/", "sounds/", "fonts/")
+
+    /**
+     * A scene that references an asset which did not survive conversion loads with black or missing content, and
+     * the failure only shows up on the device. Resolve every packaged-looking reference against the produced entry
+     * list before the package is written, the way the official resource compiler fails instead of packing gaps.
+     */
+    private fun requireSceneReferencesResolved(
+        archive: PkgArchive,
+        produced: Collection<String>,
+    ) {
+        val sceneEntry = archive.entries.firstOrNull { it.path.equals("scene.json", ignoreCase = true) } ?: return
+        val text = archive.readBytes(sceneEntry, MAX_SCENE_REFERENCE_SCAN_BYTES).toString(Charsets.UTF_8)
+        val producedLower = produced.map { it.lowercase(Locale.ROOT) }.toHashSet()
+        val missing =
+            sceneReference.findAll(text)
+                .map { it.groupValues[1].replace('\\', '/') }
+                .filter { reference -> packagedReferenceRoots.any { reference.startsWith(it, ignoreCase = true) } }
+                .filterNot { reference -> reference.lowercase(Locale.ROOT) in producedLower }
+                .map { it }
+                .toSortedSet()
+        require(missing.isEmpty()) {
+            "Scene references resources missing from the converted package: ${missing.take(5).joinToString()}"
+        }
+    }
     private fun isVerifiedShader(file: File): Boolean =
         runCatching {
             file.isFile && file.length() <= MAX_SHADER_SOURCE_BYTES &&
@@ -1232,6 +1265,8 @@ object ShaderCompatibility {
             "30 / 4.0" to "30.0 / 4.0",
             "30 / 8.0" to "30.0 / 8.0",
             "30 / 15.0" to "30.0 / 15.0",
+            // Official texture-reduction compensation: shaders scale their effects when the scene is downscaled.
+            "mix(-1.0, 1.0" to "mix(-g_TextureReductionScale, g_TextureReductionScale",
         ).forEach { (old, new) ->
             output = replaceShaderCode(output, Regex(Regex.escape(old)), checkCancellation) { new }
         }
@@ -1874,5 +1909,6 @@ private const val SHADER_CANCELLATION_POLL_CHARS = 4096
 private const val MAX_SHADER_NESTED_CALL_DEPTH = 16
 private const val MAX_SHADER_MIX_SCAN_MULTIPLIER = 32L
 private const val MAX_SHADER_REPAIR_ROUNDS = 4
+private const val MAX_SCENE_REFERENCE_SCAN_BYTES = 16L * 1024L * 1024L
 private const val COPY_BUFFER_SIZE = 1024 * 1024
 private const val MAX_WARNING_DETAILS = 100

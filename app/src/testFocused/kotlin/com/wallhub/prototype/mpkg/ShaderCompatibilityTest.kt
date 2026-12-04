@@ -142,6 +142,15 @@ class ShaderCompatibilityTest {
     }
 
     @Test
+    fun `texture reduction compensation matches the official rule`() {
+        val source = "float f = mix(-1.0, 1.0, value);"
+
+        val rewritten = ShaderCompatibility.rewrite(source)
+
+        assertTrue(rewritten.contains("mix(-g_TextureReductionScale, g_TextureReductionScale, value)"), rewritten)
+    }
+
+    @Test
     fun `broad promotion matches the official exporter and keeps integer code intact`() {
         val source =
             """
