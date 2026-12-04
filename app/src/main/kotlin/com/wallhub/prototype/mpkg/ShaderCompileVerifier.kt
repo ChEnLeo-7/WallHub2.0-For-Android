@@ -45,14 +45,16 @@ internal object ShaderCompileVerifier {
         val shader = GLES20.glCreateShader(shaderType)
         if (shader == 0) return null
         return try {
-            GLES20.glShaderSource(shader, prepared)
+            GLES20.glShaderSource(shader, prepared.text)
             GLES20.glCompileShader(shader)
             val status = IntArray(1)
             GLES20.glGetShaderiv(shader, GLES20.GL_COMPILE_STATUS, status, 0)
             if (status[0] != 0) {
                 null
             } else {
-                GLES20.glGetShaderInfoLog(shader).trim().ifEmpty { "shader failed to compile" }
+                val log = GLES20.glGetShaderInfoLog(shader).trim().ifEmpty { "shader failed to compile" }
+                // The driver counts the prologue lines; a repair edits the packaged source, which has none.
+                rebaseLogLines(log, prepared.lineOffset)
             }
         } catch (_: Throwable) {
             null
@@ -70,7 +72,7 @@ internal object ShaderCompileVerifier {
     private fun prepare(
         source: String,
         fragment: Boolean,
-    ): String {
+    ): Prepared {
         val defines = StringBuilder()
         if (fragment) defines.append("precision mediump float;\n")
         defines.append("#define texSample2D(s, uv) texture2D(s, uv)\n")
@@ -86,8 +88,25 @@ internal object ShaderCompileVerifier {
                 .lineSequence()
                 .filterNot { it.trimStart().startsWith("#include") }
                 .joinToString("\n")
-        return "#version 100\n$defines$body"
+        val lineOffset = 1 + defines.count { it == '\n' }
+        return Prepared("#version 100\n$defines$body", lineOffset)
     }
+
+    private data class Prepared(
+        val text: String,
+        val lineOffset: Int,
+    )
+
+    private val logLocation = Regex("""(ERROR|WARNING):\s*0:(\d+):""")
+
+    private fun rebaseLogLines(
+        log: String,
+        lineOffset: Int,
+    ): String =
+        logLocation.replace(log) { match ->
+            val line = (match.groupValues[2].toInt() - lineOffset).coerceAtLeast(1)
+            "${match.groupValues[1]}: 0:$line:"
+        }
 
     private val comboDefaults =
         Regex(

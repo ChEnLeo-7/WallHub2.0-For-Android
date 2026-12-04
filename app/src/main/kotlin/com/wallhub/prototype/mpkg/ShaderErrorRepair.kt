@@ -48,8 +48,13 @@ internal object ShaderErrorRepair {
             message.contains("cannot convert from 'const int'") ->
                 promoteVectorConstructorArguments(promoteIntegerLiterals(line))
             message.contains("integer expression required") -> wrapArrayIndex(line)
+            message.contains("unexpected #endif") -> removeUnmatchedEndif(line)
             else -> null
         }
+
+    /** An extra `#endif` is tolerated by the desktop preprocessor but rejected by GLSL ES. */
+    private fun removeUnmatchedEndif(line: String): String =
+        if (line.contains("#endif")) line.replaceFirst("#endif", "").trimEnd() else line
 
     /**
      * `pointer * 2 - 1` is the shape the driver reports as "no operation exists". Both operand sides are

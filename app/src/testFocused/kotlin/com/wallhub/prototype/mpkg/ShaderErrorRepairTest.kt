@@ -40,6 +40,16 @@ class ShaderErrorRepairTest {
     }
 
     @Test
+    fun `an unmatched endif is removed`() {
+        val source = "x = 1.0;\n#endif\n"
+        val log = "ERROR: 0:2: 'endif' : unexpected #endif found without a matching #if\n"
+
+        val repaired = ShaderErrorRepair.apply(source, log)
+
+        assertTrue(repaired != null && !repaired.contains("#endif"), repaired.orEmpty())
+    }
+
+    @Test
     fun `an unknown error produces no repair`() {
         val source = "void main() { gl_FragColor = vec4(1.0); }"
         val log = "ERROR: 0:1: something entirely unexpected\n"
