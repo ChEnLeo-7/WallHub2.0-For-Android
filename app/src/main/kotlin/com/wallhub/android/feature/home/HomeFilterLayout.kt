@@ -1,5 +1,10 @@
 package com.wallhub.android.feature.home
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -9,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.DrawerState
 import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -83,7 +89,23 @@ internal fun HomeAdaptiveFilterLayout(
         }
         if (docked) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
-                if (open) movableFilter(Modifier.width(requireNotNull(paneWidth)).fillMaxHeight())
+                // The docked pane used to appear and disappear through a plain `if (open)`, which read
+                // as a hard cut between two layouts. Expanding it horizontally with the theme's motion
+                // scheme lets the result grid reflow frame by frame, and the paired fade keeps the pane
+                // edge from sliding in against the background.
+                AnimatedVisibility(
+                    visible = open,
+                    enter =
+                        expandHorizontally(
+                            animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+                        ) + fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()),
+                    exit =
+                        shrinkHorizontally(
+                            animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+                        ) + fadeOut(MaterialTheme.motionScheme.defaultEffectsSpec()),
+                ) {
+                    movableFilter(Modifier.width(requireNotNull(paneWidth)).fillMaxHeight())
+                }
                 Box(Modifier.weight(1f)) { movableContent() }
             }
         } else {
