@@ -1631,8 +1631,26 @@ object ShaderCompatibility {
             "albedo.rgb = mix(albedo, newAlbedo, mask)" to "albedo.rgb = mix(albedo.rgb, newAlbedo, mask)",
         )
 
-    private fun applyOfficialVectorRules(source: String): String =
-        officialVectorRules.fold(source) { text, (old, new) -> text.replace(old, new) }
+    // The official translator expands BlendOpacity(..., BlendLinearDodge, ...) into an explicit mix with a
+    // BlendLinearDodge term. The mobile engine keeps that form and it avoids the helper's opacity path, which is
+    // what the retail package ships.
+    private const val BLEND_OPACITY_ARGUMENTS = """((?:[^(),]|\([^()]*\))+)"""
+    private val blendOpacityLinearDodge =
+        Regex(
+            "BlendOpacity\\(\\s*$BLEND_OPACITY_ARGUMENTS\\s*,\\s*$BLEND_OPACITY_ARGUMENTS\\s*,\\s*BlendLinearDodge\\s*," +
+                "\\s*$BLEND_OPACITY_ARGUMENTS\\s*\\)",
+        )
+
+    private fun applyOfficialVectorRules(source: String): String {
+        val expanded =
+            blendOpacityLinearDodge.replace(source) { match ->
+                val base = match.groupValues[1].trim()
+                val blend = match.groupValues[2].trim()
+                val factor = match.groupValues[3].trim()
+                "mix($base, BlendLinearDodge($base, $blend), $factor)"
+            }
+        return officialVectorRules.fold(expanded) { text, (old, new) -> text.replace(old, new) }
+    }
 
     private inline fun rewriteShaderLinesPreservingSeparators(
         source: String,
