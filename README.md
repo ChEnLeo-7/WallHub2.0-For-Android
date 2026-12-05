@@ -75,6 +75,8 @@ Windows 使用：
 
 Debug APK 输出到 `app/build/outputs/apk/debug/app-debug.apk`。项目使用 Kotlin 和 Jetpack Compose；主要应用代码位于 `app/src/main/kotlin`。
 
+发布流程、产物命名与 Release 介绍规范见 [docs/RELEASING.md](docs/RELEASING.md)。
+
 ## ❓ 常见问题
 
 <details>
