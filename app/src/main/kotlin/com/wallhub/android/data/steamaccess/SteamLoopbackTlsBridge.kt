@@ -596,7 +596,9 @@ private fun newBridgeConnectionExecutor(): ThreadPoolExecutor =
         ThreadPoolExecutor.AbortPolicy(),
     )
 
-private const val MAX_ACTIVE_BRIDGE_CONNECTIONS = 16
+// The SDK opens one CDN tunnel per concurrent chunk (the product setting allows 24) plus the CM and Web planes,
+// so a 16-slot admission pool aborts healthy tunnels the moment the transfer ramps up.
+private const val MAX_ACTIVE_BRIDGE_CONNECTIONS = 96
 
 internal fun isAuthenticatedCdnAddress(address: InetAddress): Boolean {
     if (
