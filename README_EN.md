@@ -75,7 +75,7 @@ On Windows:
 
 The Debug APK is generated at `app/build/outputs/apk/debug/app-debug.apk`. The app is built with Kotlin and Jetpack Compose;
 
-Release process, artifact naming and release-note rules are documented in [docs/RELEASING.md](docs/RELEASING.md). primary application code is under `app/src/main/kotlin`.
+Release process, artifact naming and release-note rules are documented in [RELEASING.md](RELEASING.md). primary application code is under `app/src/main/kotlin`.
 
 ## ❓ FAQ
 
