@@ -366,7 +366,7 @@ internal fun buildWallHubStyle(
                 height = if (classic) 80.dp else 60.dp,
                 horizontalInset = if (classic) 0.dp else 17.dp,
                 bottomInset = if (classic) 0.dp else 12.dp,
-                elevation = 0.dp,
+                elevation = if (classic) 0.dp else 3.dp,
                 railContainer = railContainer,
                 drawerContainer = drawerContainer,
             ),

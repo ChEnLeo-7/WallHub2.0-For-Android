@@ -78,7 +78,6 @@ private val FLOATING_NAVIGATION_ITEM_HORIZONTAL_INSET = 2.dp
 private val FLOATING_NAVIGATION_ITEM_HEIGHT = WallHubSizeTokens.floatingNavigationItemHeight
 private val FLOATING_NAVIGATION_ICON_SIZE = 22.dp
 private val FLOATING_NAVIGATION_ICON_LABEL_SPACE = 2.dp
-private val FLOATING_NAVIGATION_SHADOW = 6.dp
 
 private data class MovableNavHostParams(
     val modifier: Modifier,
@@ -274,7 +273,7 @@ private fun WallHubFloatingNavigationBar(
                 ),
         shape = style.shapes.navigation,
         color = style.navigation.container,
-        shadowElevation = FLOATING_NAVIGATION_SHADOW,
+        shadowElevation = style.navigation.elevation,
     ) {
         BoxWithConstraints(
             modifier =
