@@ -797,7 +797,25 @@ class SteamAccessManager
             )
         }
 
-        internal fun recordBridgeFailure(error: Throwable) {
+        /** Records a CDN body read failure against the address the tunnel actually used, so a retry can cool it down. */
+    internal fun recordCdnResponseFailure(
+        hostname: String,
+        port: Int,
+        address: InetAddress,
+        error: Throwable,
+    ) {
+        recordAcceleratedFailure(
+            hostname = hostname,
+            selectedNetworkType = networkType,
+            generation = candidates.generation,
+            port = port,
+            address = address,
+            error = error,
+            phase = "response",
+        )
+    }
+
+    internal fun recordBridgeFailure(error: Throwable) {
             mutableState.value = mutableState.value.copy(
                 phase = SteamAccessPhase.DEGRADED,
                 message = context.getString(R.string.backend_steam_access_route_failed, error.javaClass.simpleName),

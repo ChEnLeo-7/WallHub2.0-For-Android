@@ -139,7 +139,13 @@ internal class SteamLoopbackTlsBridge
                         writeResponse(clientSocket, "HTTP/1.1 200 Connection Established\r\n\r\n")
                         clientSocket.soTimeout = 0
                         tunnelEstablished = true
-                        relay(clientSocket, upstream)
+                        relay(
+                            clientSocket,
+                            upstream,
+                            onUpstreamReadFailure = { error ->
+                                accessManager.recordCdnResponseFailure(host, request.port, upstream.inetAddress, error)
+                            },
+                        )
                         return
                     }
                     if (mode == SteamCdnTunnelMode.PLAIN_RELAY) {
@@ -158,7 +164,13 @@ internal class SteamLoopbackTlsBridge
                         writeResponse(clientSocket, "HTTP/1.1 200 Connection Established\r\n\r\n")
                         clientSocket.soTimeout = 0
                         tunnelEstablished = true
-                        relay(clientSocket, upstream)
+                        relay(
+                            clientSocket,
+                            upstream,
+                            onUpstreamReadFailure = { error ->
+                                accessManager.recordCdnResponseFailure(host, request.port, upstream.inetAddress, error)
+                            },
+                        )
                         return
                     }
                     val tlsHost =
@@ -202,7 +214,13 @@ internal class SteamLoopbackTlsBridge
                             writeResponse(clientSocket, "HTTP/1.1 200 Connection Established\r\n\r\n")
                             clientSocket.soTimeout = 0
                             tunnelEstablished = true
-                            relay(clientSocket, transparent)
+                            relay(
+                    clientSocket,
+                    transparent,
+                    onUpstreamReadFailure = { error ->
+                        accessManager.recordCdnResponseFailure(host, request.port, transparent.inetAddress, error)
+                    },
+                )
                             return
                         }
                     upstreamSocket = upstream.socket
@@ -214,7 +232,13 @@ internal class SteamLoopbackTlsBridge
                         }
                     securedClientSocket = securedClient
                     tunnelEstablished = true
-                    relay(securedClient, upstream.socket)
+                    relay(
+                    securedClient,
+                    upstream.socket,
+                    onUpstreamReadFailure = { error ->
+                        accessManager.recordCdnResponseFailure(host, request.port, upstream.socket.inetAddress, error)
+                    },
+                )
                     return
                 }
                 if (request.authorization == anonymousWebAuthorization) {

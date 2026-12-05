@@ -250,7 +250,8 @@ internal class SteamContentSdkWorkshopTransfer
                 val decision = downloadRecoveryDecision(failure)
                 when (decision) {
                     DownloadRecoveryDecision.FAIL -> throw failure
-                    DownloadRecoveryDecision.RETRY_DATA_PLANE_ONCE -> Unit
+                    DownloadRecoveryDecision.RETRY_DATA_PLANE_ONCE ->
+                        Log.i(TAG, "retrying data plane after transport failure diagnostic=${failure.diagnostic.orEmpty().take(120)}")
                     DownloadRecoveryDecision.WAIT_FOR_ACCOUNT_SESSION -> {
                         Log.i(TAG, "waiting for a newer account session after typed generation loss")
                         onProgress(SteamDownloadProgress(phase = SteamDownloadPhase.RECOVERING_SESSION))
@@ -722,7 +723,7 @@ private fun downloadRecoveryDecision(failure: SteamContentSdkTaskFailureExceptio
             failure.ordinal == SDK_TASK_FAILURE_CONTENT_DIRECTORY_UNAVAILABLE ->
             DownloadRecoveryDecision.WAIT_FOR_ACCOUNT_SESSION
         failure.ordinal == SDK_TASK_FAILURE_MANIFEST_TRANSPORT_UNAVAILABLE ||
-            (failure.ordinal == TaskFailure.NETWORK && failure.diagnostic == DOWNLOAD_NO_PROGRESS_DIAGNOSTIC) ->
+            failure.ordinal == TaskFailure.NETWORK ->
             DownloadRecoveryDecision.RETRY_DATA_PLANE_ONCE
         // Compatibility for older SDKs which lacked SESSION_GENERATION_LOST. New flow never parses diagnostics.
         failure.ordinal == TaskFailure.AUTHORIZATION && failure.diagnostic == SESSION_UNAVAILABLE_DIAGNOSTIC ->
