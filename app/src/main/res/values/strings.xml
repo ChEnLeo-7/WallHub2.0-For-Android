@@ -1115,4 +1115,13 @@
     <string name='theme_editor_color_pink'>Pink</string>
     <string name='theme_editor_themed_icon_unavailable'>Requires Android 13 or newer</string>
     <string name='theme_editor_dynamic_disabled'>Turn off system dynamic color to edit</string>
+    <string name='app_update_prompt_title'>New version %1$s</string>
+    <string name='app_update_prompt_current'>Current version %1$s</string>
+    <string name='app_update_prompt_ignore_once'>Not now</string>
+    <string name='app_update_prompt_ignore_version'>Skip this version</string>
+    <string name='app_update_prompt_download'>Download</string>
+    <string name='app_update_prompt_downloading'>Downloading %1$d%%</string>
+    <string name='settings_about_support'>Support WallHub</string>
+    <string name='settings_about_support_description'>Voluntarily support the project on Afdian</string>
+    <string name='settings_error_open_afdian'>Unable to open the Afdian page</string>
 </resources>

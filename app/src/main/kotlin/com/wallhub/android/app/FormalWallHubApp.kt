@@ -72,6 +72,7 @@ import com.wallhub.android.core.model.SteamSessionPhase
 import com.wallhub.android.core.model.SteamSessionState
 import com.wallhub.android.app.AppNavigationCommand
 import com.wallhub.android.app.AppNavigationCommandBus
+import com.wallhub.android.app.AppUpdatePrompt
 import com.wallhub.android.app.DebugVideoCommandBus
 import com.wallhub.android.feature.setup.WallHubSetupWizard
 import kotlinx.coroutines.flow.collect
@@ -93,6 +94,7 @@ fun FormalWallHubApp(
         contrastLevel = preferences.contrastLevel,
         pureBlackInDark = preferences.pureBlackInDark,
     ) {
+        AppUpdatePrompt()
         WallHubAppSurface {
             AnimatedContent(
                 targetState = preferences.setupWizardCompleted,

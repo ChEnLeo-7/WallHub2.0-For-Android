@@ -55,6 +55,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.Refresh
@@ -82,6 +83,7 @@ internal const val WALLHUB_REPOSITORY_URL =
     "https://github.com/ChEnLeo-7/WallHub2.0-For-Android"
 internal const val WALLHUB_LICENSE_URL =
     "https://github.com/ChEnLeo-7/WallHub2.0-For-Android/blob/main/LICENSE"
+internal const val WALLHUB_AFDIAN_URL = "https://ifdian.net/a/wallhub"
 
 private val WALLHUB_AUTHOR =
     WallHubPerson(
@@ -169,6 +171,7 @@ private fun AboutWallHubPreferences(
     val openAuthorFailure = stringResource(R.string.settings_error_open_author_profile)
     val openContributorFailure = stringResource(R.string.settings_error_open_contributor_profile)
     val openQqGroupFailure = stringResource(R.string.settings_error_open_qq_group)
+    val openAfdianFailure = stringResource(R.string.settings_error_open_afdian)
     val openRepositoryFailure = stringResource(R.string.settings_error_open_github_repository)
 
     WallHubPeopleSection(
@@ -266,6 +269,19 @@ private fun AboutWallHubPreferences(
                     onOpenExternalUri(
                         WALLHUB_QQ_GROUP_JOIN_URI,
                         openQqGroupFailure,
+                    )
+                },
+            )
+        }
+        item {
+            PreferenceRow(
+                title = stringResource(R.string.settings_about_support),
+                summary = stringResource(R.string.settings_about_support_description),
+                icon = Icons.Outlined.FavoriteBorder,
+                onClick = {
+                    onOpenExternalUri(
+                        WALLHUB_AFDIAN_URL,
+                        openAfdianFailure,
                     )
                 },
             )
