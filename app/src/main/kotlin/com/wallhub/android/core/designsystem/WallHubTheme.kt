@@ -167,12 +167,13 @@ private fun resolveMonetColorScheme(
                 }
             // The system palette inherits the vendor's Monet tuning, which is often far more saturated than
             // Material's tonal palette. Re-derive from the wallpaper's primary through the official Material
-            // Color Utilities so the selected scheme style and contrast still apply and the result is normalised.
+            // Color Utilities with the fixed TonalSpot/standard recipe, matching the locked controls while
+            // system dynamic color is on.
             staticAccentColorScheme(
                 seedColor = systemScheme.primary,
                 dark = dark,
-                schemeStyle = schemeStyle,
-                contrastLevel = contrastLevel.contrast,
+                schemeStyle = ThemeSchemeStyle.TONAL_SPOT,
+                contrastLevel = ThemeContrastLevel.STANDARD.contrast,
             )
         } else {
             staticAccentColorScheme(
