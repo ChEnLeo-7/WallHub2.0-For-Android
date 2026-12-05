@@ -21,6 +21,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import com.wallhub.android.core.mpkg.CompositionOrientationCompat
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -129,6 +135,36 @@ internal fun MpkgConversionOptions(
                 )
             }
             Switch(checked = preserveAudio, onCheckedChange = onPreserveAudioChanged)
+        }
+        val context = LocalContext.current
+        var compositionOrientationFix by remember {
+            mutableStateOf(CompositionOrientationCompat.isEnabled(context))
+        }
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        val next = !compositionOrientationFix
+                        compositionOrientationFix = next
+                        CompositionOrientationCompat.setEnabled(context, next)
+                    }
+                    .padding(vertical = WallHubSpacing.xs),
+            horizontalArrangement = Arrangement.spacedBy(WallHubSpacing.sm),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(stringResource(R.string.detail_composition_orientation_fix), style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    stringResource(R.string.detail_composition_orientation_fix_compact),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(checked = compositionOrientationFix, onCheckedChange = { next ->
+                compositionOrientationFix = next
+                CompositionOrientationCompat.setEnabled(context, next)
+            })
         }
     }
 }

@@ -63,6 +63,7 @@ object WorkshopConverter {
             WorkshopConversionPlanner.plan(inputDir, preset, device, preserveAudio)
         }
 
+    @Suppress("CyclomaticComplexMethod", "ThrowsCount")
     fun execute(
         plan: ConversionPlan,
         inputDir: File,
@@ -75,6 +76,7 @@ object WorkshopConverter {
         shaderRewriterWithPath: ((String, String, () -> Unit) -> String?)? = null,
         resourceCheckpoint: ConversionResourceCheckpoint? = null,
         timing: MpkgTimingSession? = null,
+        compositionOrientationFix: Boolean = false,
     ): WorkshopConversionReport {
         val current =
             timing.measureIfEnabled(MpkgPhase.PARSE) {
@@ -105,6 +107,7 @@ object WorkshopConverter {
                 shaderRewriterWithPath,
                 resourceCheckpoint,
                 timing,
+                compositionOrientationFix,
             )
         val sourceAfterConversion = resolveCurrentScenePackage(inputDir)
         if (WorkshopConversionPlanner.identity(sourceAfterConversion) != plan.sourceIdentity) {
@@ -167,12 +170,21 @@ object WorkshopConverter {
         checkCancellation: () -> Unit = {},
         animatedImageDecoder: ((File, Int, Int, () -> Unit) -> ByteArray)? = null,
         staticImageDecoder: ((File, Int, Int, () -> Unit) -> ByteArray)? = null,
+        compositionOrientationFix: Boolean = false,
     ): WorkshopConversionReport {
         require(inputDir.isDirectory) { "Workshop input directory is missing" }
         checkCancellation()
         return when (detect(inputDir, contentTypeHint)) {
             WorkshopKind.VIDEO -> convertVideo(inputDir, outputFile, checkCancellation)
-            WorkshopKind.SCENE -> convertScene(inputDir, outputFile, checkCancellation, animatedImageDecoder, staticImageDecoder)
+            WorkshopKind.SCENE ->
+                   convertScene(
+                       inputDir,
+                       outputFile,
+                       checkCancellation,
+                       animatedImageDecoder,
+                       staticImageDecoder,
+                       compositionOrientationFix = compositionOrientationFix,
+                   )
             WorkshopKind.WEB -> convertWeb(inputDir, outputFile, checkCancellation)
         }
     }
@@ -203,6 +215,7 @@ object WorkshopConverter {
         return WorkshopConversionReport(WorkshopKind.VIDEO, outputFile)
     }
 
+    @Suppress("CyclomaticComplexMethod", "NestedBlockDepth")
     private fun convertScene(
         inputDir: File,
         outputFile: File,
@@ -214,6 +227,7 @@ object WorkshopConverter {
         shaderRewriterWithPath: ((String, String, () -> Unit) -> String?)? = null,
         resourceCheckpoint: ConversionResourceCheckpoint? = null,
         timing: MpkgTimingSession? = null,
+        compositionOrientationFix: Boolean = false,
     ): WorkshopConversionReport {
         val projectFile = File(inputDir, "project.json")
         require(projectFile.isFile) { "Scene workshop is missing project.json" }
@@ -698,6 +712,7 @@ object WorkshopConverter {
                             // The official exporter only advertises texture reduction when it actually downscales
                             // (balanced/compatibility presets). High quality keeps the scene byte-identical.
                             val reduction = MpkgConversionPreset.fromStableId(plan.presetId).policy().textureReduction
+                            var compositionLayersFlipped = 0
                             if (reduction > 1) {
                                 val transformed = File(transformedDirectory, "$index-scene.json")
                                 StreamingSceneJson.rewriteTextureReduction(
@@ -707,7 +722,26 @@ object WorkshopConverter {
                                     output = transformed,
                                     checkCancellation = checkCancellation,
                                 )
+                                if (compositionOrientationFix) {
+                                    compositionLayersFlipped = applyCompositionLayerFlip(transformed, checkCancellation)
+                                }
                                 putEntry(MpkgInputEntry(entry.path, FilePayload(transformed)))
+                            } else if (compositionOrientationFix) {
+                                val sceneText = readSceneEntry(scenePackage, entry.offset, entry.length)
+                                val flipped = CompositionLayerFlip.apply(sceneText)
+                                if (flipped.modified.isEmpty()) {
+                                    putEntry(
+                                        MpkgInputEntry(
+                                            entry.path,
+                                            FileSlicePayload(scenePackage, entry.offset, entry.length),
+                                        ),
+                                    )
+                                } else {
+                                    val transformed = File(transformedDirectory, "$index-scene.json")
+                                    transformed.writeText(flipped.json, Charsets.UTF_8)
+                                    compositionLayersFlipped = flipped.modified.size
+                                    putEntry(MpkgInputEntry(entry.path, FilePayload(transformed)))
+                                }
                             } else {
                                 putEntry(
                                     MpkgInputEntry(
@@ -717,7 +751,15 @@ object WorkshopConverter {
                                 )
                             }
                             actualOutcomes[entry.path] =
-                                ConversionResourceOutcome(entry.path, ResourceStrategy.REWRITE_SCENE_SETTINGS, planned.reason)
+                                ConversionResourceOutcome(
+                                    entry.path,
+                                    ResourceStrategy.REWRITE_SCENE_SETTINGS,
+                                    if (compositionLayersFlipped > 0) {
+                                        "${planned.reason}+composition_orientation_fix:$compositionLayersFlipped"
+                                    } else {
+                                        planned.reason
+                                    },
+                                )
                         } else {
                             putEntry(
                                 MpkgInputEntry(
@@ -940,6 +982,31 @@ object WorkshopConverter {
      * the failure only shows up on the device. Resolve every packaged-looking reference against the produced entry
      * list before the package is written, the way the official resource compiler fails instead of packing gaps.
      */
+    private fun readSceneEntry(
+        scenePackage: File,
+        offset: Long,
+        length: Long,
+    ): String {
+        require(length in 1..MAX_SCENE_REWRITE_BYTES) { "scene.json is too large to rewrite" }
+        val bytes = ByteArray(length.toInt())
+        RandomAccessFile(scenePackage, "r").use { input ->
+            input.seek(offset)
+            input.readFully(bytes)
+        }
+        return String(bytes, Charsets.UTF_8)
+    }
+
+    private fun applyCompositionLayerFlip(
+        sceneFile: File,
+        checkCancellation: () -> Unit,
+    ): Int {
+        checkCancellation()
+        val result = CompositionLayerFlip.apply(sceneFile.readText(Charsets.UTF_8))
+        if (result.modified.isNotEmpty()) {
+            sceneFile.writeText(result.json, Charsets.UTF_8)
+        }
+        return result.modified.size
+    }
     private fun requireSceneReferencesResolved(
         archive: PkgArchive,
         produced: Collection<String>,
@@ -1965,6 +2032,7 @@ private const val SHADER_CANCELLATION_POLL_CHARS = 4096
 private const val MAX_SHADER_NESTED_CALL_DEPTH = 16
 private const val MAX_SHADER_MIX_SCAN_MULTIPLIER = 32L
 private const val MAX_SHADER_REPAIR_ROUNDS = 4
-private const val MAX_SCENE_REFERENCE_SCAN_BYTES = 16L * 1024L * 1024L
+private const val MAX_SCENE_REWRITE_BYTES = 32L * 1024L * 1024L
+    private const val MAX_SCENE_REFERENCE_SCAN_BYTES = 16L * 1024L * 1024L
 private const val COPY_BUFFER_SIZE = 1024 * 1024
 private const val MAX_WARNING_DETAILS = 100

@@ -78,4 +78,6 @@
     <string name='settings_about_support_description'>通过爱发电自愿支持项目</string>
     <string name='settings_error_open_afdian'>无法打开爱发电页面</string>
     <string name='settings_about_up_to_date'>当前已是最新版本</string>
+    <string name='detail_composition_orientation_fix'>修正组合层上下翻转</string>
+    <string name='detail_composition_orientation_fix_compact'>仅当画面图层上下颠倒时开启（WE 移动端兼容）</string>
 </resources>

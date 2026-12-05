@@ -47,6 +47,7 @@ import com.wallhub.prototype.mpkg.PkgSourceException
 import com.wallhub.prototype.mpkg.ResourceMemoryBudgetException
 import com.wallhub.prototype.mpkg.StaleConversionSourceException
 import com.wallhub.prototype.mpkg.WorkshopConversionReport
+import com.wallhub.android.core.mpkg.CompositionOrientationCompat
 import com.wallhub.prototype.mpkg.WorkshopConverter
 import com.wallhub.prototype.mpkg.WorkshopKind
 import com.wallhub.prototype.mpkg.writeAtomically
@@ -468,6 +469,7 @@ internal class FormalWorkshopConversionWorker(
     ): ConversionResult {
         val timing = if (com.wallhub.android.BuildConfig.DEBUG) MpkgTimingSession() else null
         val kind = WorkshopConverter.detect(sourceDirectory, contentHint)
+        val compositionOrientationFix = CompositionOrientationCompat.isEnabled(applicationContext)
         val report =
             if (kind == WorkshopKind.SCENE) {
                 val preset = MpkgConversionPreset.fromStableId(task.conversionPreset)
@@ -501,6 +503,7 @@ internal class FormalWorkshopConversionWorker(
                                 checkCancellation = checkCancellation,
                                 resourceCheckpoint = ConversionResourceCheckpointAdapter(checkpointIdentity, checkpointStore, timing),
                                 timing = timing,
+                                compositionOrientationFix = compositionOrientationFix,
                             )
                         }
                     },
@@ -534,7 +537,7 @@ internal class FormalWorkshopConversionWorker(
             sourceIdentity = "pkg:${sourceIdentity.packageLength}:${sourceIdentity.indexDigest}",
             presetId = presetId,
             preserveAudio = preserveAudio,
-            converterVersion = "v5-shader-error-repair",
+            converterVersion = "v6-composition-orientation-fix",
         )
     }
 
