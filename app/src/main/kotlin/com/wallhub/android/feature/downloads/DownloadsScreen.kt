@@ -1322,11 +1322,6 @@ internal fun ReconvertSheet(
                 onPreserveAudioChanged = { preserveAudio = it },
                 compact = true,
             )
-            Text(
-                stringResource(R.string.downloads_reconversion_cache_note),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
             Button(
                 onClick = { onConfirm(preset, preserveAudio) },
                 modifier = Modifier.fillMaxWidth().height(56.dp),

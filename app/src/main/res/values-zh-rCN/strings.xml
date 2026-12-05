@@ -684,7 +684,6 @@
     <string name='downloads_action_reconvert'>重新转换</string>
     <string name='downloads_reconversion_title'>重新转换</string>
     <string name='downloads_reconversion_description'>选择转换质量和音频处理方式。</string>
-    <string name='downloads_reconversion_cache_note'>若源文件缓存已清理，将先重新下载再转换。</string>
     <string name='downloads_reconversion_confirm'>重新转换</string>
     <string name='downloads_reconversion_cancel'>取消</string>
     <string name='downloads_added_to_queue'>已加入下载队列：%1$s</string>
