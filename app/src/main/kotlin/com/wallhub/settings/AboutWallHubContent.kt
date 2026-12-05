@@ -428,7 +428,10 @@ private fun AboutUpdateActions(
             appUpdateState.canDownloadRelease -> AboutUpdateAction.DOWNLOAD
             else -> AboutUpdateAction.NONE
         }
-    val hasActions = updateAction != AboutUpdateAction.NONE || appUpdateState.message != null
+    val hasActions =
+        updateAction != AboutUpdateAction.NONE ||
+            appUpdateState.message != null ||
+            appUpdateState.phase == AppUpdatePhase.UP_TO_DATE
 
     AnimatedVisibility(
         visible = hasActions,
@@ -498,6 +501,15 @@ private fun AboutUpdateActions(
                 SettingsStatusMessage(
                     message = message,
                     isFailure = true,
+                )
+            }
+            if (appUpdateState.phase == AppUpdatePhase.UP_TO_DATE) {
+                Spacer(modifier = Modifier.height(WallHubSpacing.sm))
+                Text(
+                    text = stringResource(R.string.settings_about_up_to_date),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = WallHubSpacing.sm),
                 )
             }
         }
