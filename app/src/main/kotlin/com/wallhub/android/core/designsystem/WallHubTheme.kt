@@ -159,11 +159,21 @@ private fun resolveMonetColorScheme(
         if (!useSystemScheme && (accent == AccentPreference.DEFAULT || accent == AccentPreference.MONET)) {
             defaultStaticColorScheme(dark, contrastLevel = contrastLevel)
         } else if (useSystemScheme && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            if (dark) {
-                dynamicDarkColorScheme(context)
-            } else {
-                dynamicLightColorScheme(context)
-            }
+            val systemScheme =
+                if (dark) {
+                    dynamicDarkColorScheme(context)
+                } else {
+                    dynamicLightColorScheme(context)
+                }
+            // The system palette inherits the vendor's Monet tuning, which is often far more saturated than
+            // Material's tonal palette. Re-derive from the wallpaper's primary through the official Material
+            // Color Utilities so the selected scheme style and contrast still apply and the result is normalised.
+            staticAccentColorScheme(
+                seedColor = systemScheme.primary,
+                dark = dark,
+                schemeStyle = schemeStyle,
+                contrastLevel = contrastLevel.contrast,
+            )
         } else {
             staticAccentColorScheme(
                 seedColor = accent.monetSeedColor(customAccentColor),
