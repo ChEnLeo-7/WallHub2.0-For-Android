@@ -79,12 +79,13 @@ internal fun MpkgConversionOptions(
     onPresetSelected: (MpkgConversionPreset) -> Unit,
     preserveAudio: Boolean,
     onPreserveAudioChanged: (Boolean) -> Unit,
+    compact: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val selectedOption = mpkgConversionOptions().first { option -> option.preset == preset }
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(WallHubSpacing.sm),
+        verticalArrangement = Arrangement.spacedBy(if (compact) WallHubSpacing.xs else WallHubSpacing.sm),
     ) {
         Column(
             modifier = Modifier.selectableGroup(),
@@ -101,6 +102,7 @@ internal fun MpkgConversionOptions(
                             selected = option.preset == preset,
                             onClick = { onPresetSelected(option.preset) },
                             modifier = Modifier.weight(1f),
+                            compact = compact,
                         )
                     }
                     if (rowOptions.size == 1) Spacer(modifier = Modifier.weight(1f))
@@ -122,7 +124,7 @@ internal fun MpkgConversionOptions(
                 Modifier
                     .fillMaxWidth()
                     .clickable { onPreserveAudioChanged(!preserveAudio) }
-                    .padding(vertical = WallHubSpacing.xs),
+                    .padding(vertical = if (compact) WallHubSpacing.xxs else WallHubSpacing.xs),
             horizontalArrangement = Arrangement.spacedBy(WallHubSpacing.sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -149,7 +151,7 @@ internal fun MpkgConversionOptions(
                         compositionOrientationFix = next
                         CompositionOrientationCompat.setEnabled(context, next)
                     }
-                    .padding(vertical = WallHubSpacing.xs),
+                    .padding(vertical = if (compact) WallHubSpacing.xxs else WallHubSpacing.xs),
             horizontalArrangement = Arrangement.spacedBy(WallHubSpacing.sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -178,6 +180,7 @@ private fun MpkgConversionPresetCard(
     option: MpkgConversionOption,
     selected: Boolean,
     onClick: () -> Unit,
+    compact: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val style = wallHubStyle()
@@ -185,7 +188,7 @@ private fun MpkgConversionPresetCard(
     Surface(
         modifier =
             modifier
-                .heightIn(min = 88.dp)
+                .heightIn(min = if (compact) 68.dp else 88.dp)
                 .clip(MaterialTheme.shapes.large)
                 .selectable(selected = selected, onClick = onClick, role = Role.RadioButton),
         shape = MaterialTheme.shapes.large,

@@ -1127,4 +1127,6 @@
     <string name='settings_about_up_to_date'>You\'re on the latest version</string>
     <string name='detail_composition_orientation_fix'>Fix composition layer flipping</string>
     <string name='detail_composition_orientation_fix_compact'>Enable only when layers appear upside down (WE mobile compatibility)</string>
+    <string name='home_subscribe'>Subscribe</string>
+    <string name='settings_action_subscribe'>Subscribe</string>
 </resources>

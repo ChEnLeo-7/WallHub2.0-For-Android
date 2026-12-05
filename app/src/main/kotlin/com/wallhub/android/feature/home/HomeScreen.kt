@@ -152,6 +152,7 @@ import com.wallhub.android.core.designsystem.wallHubStyle
 import com.wallhub.android.core.designsystem.localizedTitle
 import com.wallhub.android.core.designsystem.rememberWallHubDirectionalCollapseConnection
 import com.wallhub.android.core.model.HomeCardAction
+import com.wallhub.android.core.model.SubscriptionState
 import com.wallhub.android.core.model.HomePaginationMode
 import com.wallhub.android.core.model.WorkshopSummary
 import com.wallhub.android.core.model.WorkshopAuthorPlaceholder
@@ -654,6 +655,13 @@ private fun HomeScreenBody(
                                     onAction(HomeAction.RequestDownload(item))
                                 }
                             HomeCardAction.OPEN_STEAM -> onAction(HomeAction.OpenSteam(item.id))
+                            HomeCardAction.SUBSCRIBE ->
+                                onAction(
+                                    HomeAction.SetSubscribed(
+                                        item,
+                                        item.subscriptionState != SubscriptionState.SUBSCRIBED,
+                                    ),
+                                )
                         }
                     },
                     onSearchAuthor = { onAction(HomeAction.SearchAuthor(it)) },

@@ -21,6 +21,7 @@ import java.util.Locale
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.PlayArrow
 
 internal fun <T> Set<T>.toggleBounded(value: T, allOptions: Set<T>): Set<T> {
@@ -115,6 +116,7 @@ internal fun HomeCardAction.label(): String =
             HomeCardAction.DOWNLOAD -> R.string.home_download
             HomeCardAction.PLAY_VIDEO -> R.string.home_play
             HomeCardAction.OPEN_STEAM -> R.string.home_open_steam
+        HomeCardAction.SUBSCRIBE -> R.string.home_subscribe
         },
     )
 
@@ -123,6 +125,7 @@ internal fun HomeCardAction.icon() =
         HomeCardAction.DOWNLOAD -> Icons.Outlined.Download
         HomeCardAction.PLAY_VIDEO -> Icons.Outlined.PlayArrow
         HomeCardAction.OPEN_STEAM -> Icons.AutoMirrored.Outlined.OpenInNew
+        HomeCardAction.SUBSCRIBE -> Icons.Outlined.Notifications
     }
 
 @Composable

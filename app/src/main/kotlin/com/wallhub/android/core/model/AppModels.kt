@@ -28,6 +28,7 @@ enum class HomeCardAction {
     DOWNLOAD,
     PLAY_VIDEO,
     OPEN_STEAM,
+    SUBSCRIBE,
 }
 
 enum class HomePaginationMode {

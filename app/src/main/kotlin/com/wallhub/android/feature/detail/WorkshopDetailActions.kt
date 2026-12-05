@@ -15,6 +15,8 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -475,7 +477,7 @@ private fun MpkgQualityPage(
                         onHorizontalDrag = { _, amount -> dragDistance += amount },
                         onDragEnd = { if (dragDistance > 96.dp.toPx()) onBack() },
                     )
-                }.padding(horizontal = WallHubSpacing.lg, vertical = WallHubSpacing.sm),
+                }.verticalScroll(rememberScrollState()).padding(horizontal = WallHubSpacing.lg, vertical = WallHubSpacing.sm),
         verticalArrangement = Arrangement.spacedBy(WallHubSpacing.sm),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -487,6 +489,7 @@ private fun MpkgQualityPage(
             onPresetSelected = onPreset,
             preserveAudio = preserveAudio,
             onPreserveAudioChanged = onPreserveAudio,
+            compact = true,
         )
         Button(onClick = onDownload, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), shape = WallHubShapeTokens.cta) {
             Text(stringResource(R.string.detail_start_download_mpkg))

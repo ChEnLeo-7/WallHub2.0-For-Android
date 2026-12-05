@@ -910,6 +910,7 @@ internal fun HomeCardAction.label(): String =
         HomeCardAction.DOWNLOAD -> stringResource(R.string.settings_action_download)
         HomeCardAction.PLAY_VIDEO -> stringResource(R.string.settings_action_play)
         HomeCardAction.OPEN_STEAM -> stringResource(R.string.settings_action_open_steam)
+        HomeCardAction.SUBSCRIBE -> stringResource(R.string.settings_action_subscribe)
     }
 
 @Composable

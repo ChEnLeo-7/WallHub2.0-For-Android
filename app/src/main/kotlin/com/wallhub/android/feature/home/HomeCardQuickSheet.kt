@@ -10,13 +10,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -106,11 +104,11 @@ private fun HomeCardQuickSheetContent(
 
 
     ) {
-        val coverSize = (maxHeight * 0.42f).coerceAtMost(360.dp)
+        val coverSize = minOf(maxWidth * 0.48f, maxHeight * 0.26f, 240.dp)
         LazyColumn(
-            modifier = Modifier.fillMaxWidth().heightIn(max = maxHeight * 0.94f),
-            contentPadding = PaddingValues(start = 24.dp, top = 8.dp, end = 24.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(max = maxHeight),
+            contentPadding = PaddingValues(start = 24.dp, top = 2.dp, end = 24.dp, bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item {
                 Box(
@@ -123,9 +121,7 @@ private fun HomeCardQuickSheetContent(
                         contentScale = ContentScale.Crop,
                         modifier =
                             Modifier
-                                .fillMaxWidth()
-                                .widthIn(max = coverSize)
-                                .aspectRatio(1f)
+                                .size(coverSize)
                                 .clip(RoundedCornerShape(24.dp)),
                     )
                 }
@@ -135,7 +131,7 @@ private fun HomeCardQuickSheetContent(
                     text = item.localizedTitle(),
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 4,
+                    maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -206,8 +202,8 @@ private fun HomeCardQuickSheetContent(
                         content.onOpenSteam(item.id)
                         onDismiss()
                     },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-                    contentPadding = PaddingValues(horizontal = 24.dp, vertical = 16.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
                 ) {
                     Icon(Icons.Outlined.OpenInNew, null, Modifier.size(18.dp))
                     Spacer(Modifier.size(8.dp))
@@ -220,8 +216,8 @@ private fun HomeCardQuickSheetContent(
                         content.onSetSubscribed(item, !subscribed)
                         onDismiss()
                     },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-                    contentPadding = PaddingValues(horizontal = 24.dp, vertical = 16.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
                 ) {
                     Icon(Icons.Outlined.Notifications, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.size(8.dp))

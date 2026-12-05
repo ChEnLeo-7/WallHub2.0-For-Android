@@ -57,6 +57,7 @@ import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -1298,7 +1299,8 @@ internal fun ReconvertSheet(
 ) {
     var preset by remember(initialPreset) { mutableStateOf(initialPreset) }
     var preserveAudio by remember(initialPreserveAudio) { mutableStateOf(initialPreserveAudio) }
-    WallHubModalBottomSheet(onDismissRequest = onDismiss) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    WallHubModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
             modifier =
                 Modifier
@@ -1318,6 +1320,7 @@ internal fun ReconvertSheet(
                 onPresetSelected = { preset = it },
                 preserveAudio = preserveAudio,
                 onPreserveAudioChanged = { preserveAudio = it },
+                compact = true,
             )
             Text(
                 stringResource(R.string.downloads_reconversion_cache_note),
@@ -1344,7 +1347,8 @@ private fun ConversionWarningSheet(
     report: PersistedConversionReport,
     onDismiss: () -> Unit,
 ) {
-    WallHubModalBottomSheet(onDismissRequest = onDismiss) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    WallHubModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
             modifier =
                 Modifier
@@ -1396,7 +1400,8 @@ private fun ConversionFailureSheet(
     onDismiss: () -> Unit,
 ) {
     val clipboard = LocalClipboardManager.current
-    WallHubModalBottomSheet(onDismissRequest = onDismiss) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    WallHubModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
             modifier =
                 Modifier
