@@ -330,6 +330,7 @@ internal fun ProfileMd3Content(
     modifier: Modifier = Modifier,
 ) {
     val style = wallHubStyle()
+    val showDownloadsEntry = LocalWallHubAdaptiveLayout.current.width == WallHubWindowLayout.EXPANDED
     val isSessionRestored = session.phase == SteamSessionPhase.SIGNING_IN && session.hasStoredSession
     val showRuntimeSummary = session.phase == SteamSessionPhase.SIGNED_IN || isSessionRestored || hasSavedSession
     LazyColumn(
@@ -375,7 +376,9 @@ internal fun ProfileMd3Content(
                 onOpenLogin = onOpenLogin,
             )
         }
-        item { ProfileEntryCard(stringResource(R.string.profile_downloads), stringResource(R.string.profile_download_hint), onOpenDownloads, Icons.Outlined.Download) }
+        if (showDownloadsEntry) {
+            item { ProfileEntryCard(stringResource(R.string.profile_downloads), stringResource(R.string.profile_download_hint), onOpenDownloads, Icons.Outlined.Download) }
+        }
         item { ProfileEntryCard(stringResource(R.string.profile_local), stringResource(R.string.profile_local_hint), onOpenLocal, Icons.Outlined.FolderOpen) }
     }
 }
@@ -476,6 +479,7 @@ private fun ProfileBettboxIdentity(
     onOpenLogin: () -> Unit,
 ) {
     val style = wallHubStyle()
+    val showDownloadsEntry = LocalWallHubAdaptiveLayout.current.width == WallHubWindowLayout.EXPANDED
     val isSessionRestored = session.phase == SteamSessionPhase.SIGNING_IN && session.hasStoredSession
     val showRuntimeSummary = session.phase == SteamSessionPhase.SIGNED_IN || isSessionRestored || hasSavedSession
     Column(

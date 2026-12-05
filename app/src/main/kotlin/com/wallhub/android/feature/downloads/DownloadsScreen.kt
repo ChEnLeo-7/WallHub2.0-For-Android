@@ -706,6 +706,9 @@ fun DownloadsScreen(
                                 onDownloadsAction = onAction,
                                 onOpenDetail = onOpenDetail,
                                 onPlayVideo = { taskId -> onAction(DownloadsAction.PlayVideo(taskId)) },
+                                onReconvert = { taskId, preset, preserveAudio ->
+                                    onAction(DownloadsAction.RequestReconversion(taskId, preset, preserveAudio))
+                                },
                                 modifier = Modifier.widthIn(max = WallHubSizeTokens.readableContentMaxWidth).fillMaxWidth().align(Alignment.CenterHorizontally),
                             )
                         }
@@ -1287,7 +1290,7 @@ internal fun DownloadTask.shouldOfferRawZipExport(): Boolean =
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ReconvertSheet(
+internal fun ReconvertSheet(
     initialPreset: MpkgConversionPreset,
     initialPreserveAudio: Boolean,
     onDismiss: () -> Unit,

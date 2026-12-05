@@ -178,6 +178,7 @@ internal fun BettboxDownloadList(
     onOpenDetail: (Long) -> Unit,
     modifier: Modifier = Modifier,
     onPlayVideo: (String) -> Unit = {},
+    onReconvert: (String, com.wallhub.android.core.model.MpkgConversionPreset, Boolean) -> Unit = { _, _, _ -> },
 ) {
     val contentPadding =
         PaddingValues(
@@ -195,7 +196,7 @@ internal fun BettboxDownloadList(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             gridItems(tasks, key = { it.id }) { task ->
-                BettboxDownloadItem(task, viewMode, onDownloadsAction, onOpenDetail, onPlayVideo)
+                BettboxDownloadItem(task, viewMode, onDownloadsAction, onOpenDetail, onPlayVideo, onReconvert)
             }
         }
     } else {
@@ -205,7 +206,7 @@ internal fun BettboxDownloadList(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             items(tasks, key = { it.id }) { task ->
-                BettboxDownloadItem(task, viewMode, onDownloadsAction, onOpenDetail, onPlayVideo)
+                BettboxDownloadItem(task, viewMode, onDownloadsAction, onOpenDetail, onPlayVideo, onReconvert)
             }
         }
     }
@@ -218,8 +219,10 @@ private fun BettboxDownloadItem(
     onDownloadsAction: (DownloadsAction) -> Unit,
     onOpenDetail: (Long) -> Unit,
     onPlayVideo: (String) -> Unit,
+    onReconvert: (String, com.wallhub.android.core.model.MpkgConversionPreset, Boolean) -> Unit,
 ) {
     var showFailureDetails by rememberSaveable(task.id) { mutableStateOf(false) }
+    var showReconversion by rememberSaveable(task.id) { mutableStateOf(false) }
     val failureDetails = remember(task) { task.failureDetails() }
     AnimatedContent(
         targetState = viewMode,
@@ -247,6 +250,7 @@ private fun BettboxDownloadItem(
                 onOpenDetail = onOpenDetail,
                 onPlay = { onPlayVideo(task.id) },
                 onFailureDetails = { showFailureDetails = true },
+                onReconvert = { showReconversion = true },
             )
         } else {
             DownloadWideCard(
@@ -255,8 +259,20 @@ private fun BettboxDownloadItem(
                 onOpenDetail = onOpenDetail,
                 onPlay = { onPlayVideo(task.id) },
                 onFailureDetails = { showFailureDetails = true },
+                onReconvert = { showReconversion = true },
             )
         }
+    }
+    if (showReconversion) {
+        ReconvertSheet(
+            initialPreset = task.mpkgConversionPreset,
+            initialPreserveAudio = task.preserveAudio,
+            onDismiss = { showReconversion = false },
+            onConfirm = { preset, preserveAudio ->
+                showReconversion = false
+                onReconvert(task.id, preset, preserveAudio)
+            },
+        )
     }
     if (showFailureDetails && failureDetails != null) {
         DownloadFailureDetailsSheet(
@@ -332,6 +348,7 @@ private fun DownloadSquareCard(
     onOpenDetail: (Long) -> Unit,
     onPlay: () -> Unit,
     onFailureDetails: () -> Unit,
+    onReconvert: () -> Unit,
 ) {
     val style = wallHubStyle()
     Card(
@@ -396,10 +413,11 @@ private fun DownloadSquareCard(
                 onAction = onAction,
                 onPlay = onPlay,
                 onFailureDetails = onFailureDetails,
+                onReconvert = onReconvert,
                 modifier =
                     Modifier
                         .fillMaxHeight()
-                        .width(if (task.failureDetails() != null) 96.dp else WallHubSizeTokens.minimumTouchTarget)
+                        .width(if (task.failureDetails() != null || task.canReconvert()) 96.dp else WallHubSizeTokens.minimumTouchTarget)
                         .padding(vertical = WallHubSpacing.xxs),
             )
         }
@@ -413,6 +431,7 @@ private fun DownloadWideCard(
     onOpenDetail: (Long) -> Unit,
     onPlay: () -> Unit,
     onFailureDetails: () -> Unit,
+    onReconvert: () -> Unit,
 ) {
     val style = wallHubStyle()
     Card(
@@ -474,6 +493,7 @@ private fun DownloadWideCard(
                         onAction = onAction,
                         onPlay = onPlay,
                         onFailureDetails = onFailureDetails,
+                        onReconvert = onReconvert,
                     )
                 }
             }
@@ -527,10 +547,11 @@ private fun DownloadActionRail(
     onAction: (DownloadAction) -> Unit,
     onPlay: () -> Unit,
     onFailureDetails: () -> Unit,
+    onReconvert: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val actions = downloadRailActions(task)
-    if (actions.primary == null && actions.secondary == null && !actions.playable) return
+    if (!actions.hasActions) return
     Box(
         modifier = modifier,
         contentAlignment = Alignment.Center,
@@ -581,7 +602,17 @@ private fun DownloadActionRail(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Spacer(modifier = Modifier.width(WallHubSpacing.xs))
-                    if (task.failureDetails() != null) {
+                    if (actions.reconvertable) {
+            IconButton(onClick = onReconvert, modifier = Modifier.size(WallHubWideActionButtonSize)) {
+                Icon(
+                    imageVector = Icons.Outlined.Refresh,
+                    contentDescription = stringResource(R.string.downloads_action_reconvert),
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+        if (task.failureDetails() != null) {
                         IconButton(onClick = onFailureDetails, modifier = Modifier.size(WallHubActionButtonSize)) {
                             Icon(
                                 imageVector = Icons.Outlined.Info,
@@ -611,7 +642,11 @@ private data class DownloadRailActions(
     val primary: DownloadAction?,
     val secondary: DownloadAction?,
     val playable: Boolean,
-)
+    val reconvertable: Boolean,
+) {
+    val hasActions: Boolean
+        get() = primary != null || secondary != null || playable || reconvertable
+}
 
 private fun downloadRailActions(task: DownloadTask): DownloadRailActions =
     DownloadRailActions(
@@ -627,6 +662,7 @@ private fun downloadRailActions(task: DownloadTask): DownloadRailActions =
             task.type == WorkshopType.VIDEO &&
                 task.status == DownloadStatus.COMPLETED &&
                 !task.stagingDirectory.isNullOrBlank(),
+        reconvertable = task.canReconvert(),
     )
 
 /** Horizontal action group anchored to the bottom-right of the wide card's information area. */
@@ -636,10 +672,11 @@ private fun DownloadActionRow(
     onAction: (DownloadAction) -> Unit,
     onPlay: () -> Unit,
     onFailureDetails: () -> Unit,
+    onReconvert: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val actions = downloadRailActions(task)
-    if (actions.primary == null && actions.secondary == null && !actions.playable) return
+    if (!actions.hasActions) return
     Row(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(WallHubSpacing.xxs),
@@ -667,6 +704,16 @@ private fun DownloadActionRow(
                     contentDescription = stringResource(R.string.downloads_play_video),
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(22.dp),
+                )
+            }
+        }
+        if (actions.reconvertable) {
+            IconButton(onClick = onReconvert, modifier = Modifier.size(WallHubWideActionButtonSize)) {
+                Icon(
+                    imageVector = Icons.Outlined.Refresh,
+                    contentDescription = stringResource(R.string.downloads_action_reconvert),
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp),
                 )
             }
         }
