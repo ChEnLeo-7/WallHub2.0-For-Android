@@ -10,6 +10,7 @@ import androidx.work.Configuration
 import coil.ImageLoader
 import coil.ImageLoaderFactory
 import coil.decode.GifDecoder
+import coil.disk.DiskCache
 import coil.decode.ImageDecoderDecoder
 import com.wallhub.android.core.model.AccountWorkshopRepository
 import com.wallhub.android.core.model.LauncherIconController
@@ -158,6 +159,12 @@ class WallHubApplication :
         return ImageLoader
                 .Builder(this)
                 .okHttpClient(imageClient)
+                .diskCache(
+                    DiskCache.Builder()
+                        .directory(cacheDir.resolve("image_cache"))
+                        .maxSizeBytes(256L * 1024L * 1024L)
+                        .build(),
+                )
             .components {
                 add(WorkshopThumbnailFetcher.Factory(SteamWorkshopThumbnailCache(this@WallHubApplication, steamHttpClientFactory.newAnonymousReadBuilder())))
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {

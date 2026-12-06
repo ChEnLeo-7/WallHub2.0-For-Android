@@ -81,7 +81,7 @@ private fun selectHomeCoverPrefetchCandidates(
         when (budget) {
             HomeCoverPrefetchBudget.DISABLED -> 0
             HomeCoverPrefetchBudget.METERED -> if (listMode) 1 else effectiveColumns
-            HomeCoverPrefetchBudget.UNMETERED -> if (listMode) 3 else effectiveColumns * 2
+            HomeCoverPrefetchBudget.UNMETERED -> items.size
         }.coerceAtMost(MAX_HOME_COVER_PREFETCH_ITEMS)
     if (slotLimit == 0 || start == items.size) return emptyList()
     return items
@@ -293,6 +293,6 @@ private fun ConnectivityManager?.homeCoverPrefetchBudget(): HomeCoverPrefetchBud
 }
 
 private const val HOME_COVER_PREFETCH_TAG = "WallHubCoverPrefetch"
-internal const val MAX_HOME_COVER_PREFETCH_ITEMS = 12
+internal const val MAX_HOME_COVER_PREFETCH_ITEMS = 100
 internal const val HOME_COVER_PREFETCH_CONCURRENCY = 4
 internal const val HOME_COVER_PREFETCH_DEBOUNCE_MS = 120L
