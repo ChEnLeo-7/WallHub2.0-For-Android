@@ -129,6 +129,16 @@ internal class SteamVideoStreamCache(
         )
     }
 
+    /** Cheap coverage probe used by the playback planner: the page file and its verification marker must both exist. */
+    fun hasPage(
+        pageOffset: Long,
+        pageLength: Int,
+    ): Boolean {
+        val file = chunkFile(pageOffset)
+        if (!file.isFile) return false
+        val verification = readVerificationMarker(file) ?: return false
+        return verification.length == pageLength
+    }
     suspend fun commitPage(pageOffset: Long, data: ByteArray) {
         commitVerified(pageOffset, steamAdler32(data), data)
     }

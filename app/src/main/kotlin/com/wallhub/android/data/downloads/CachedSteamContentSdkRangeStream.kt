@@ -168,6 +168,20 @@ internal class CachedSteamContentSdkRangeStream(
 
     override fun currentCdnHost(): String? = delegate.currentCdnHost()
 
+    override fun isCachedWindow(
+        position: Long,
+        length: Long,
+    ): Boolean {
+        if (position < 0L || length <= 0L || position >= contentLength) return false
+        val end = minOf(position + length, contentLength)
+        var pageOffset = position / pageSize * pageSize
+        while (pageOffset < end) {
+            val pageLength = minOf(pageSize.toLong(), contentLength - pageOffset).toInt()
+            if (!cache.hasPage(pageOffset, pageLength)) return false
+            pageOffset += pageLength
+        }
+        return true
+    }
     override fun seek(position: Long): Long =
         synchronized(generationLock) {
             generation.incrementAndGet()

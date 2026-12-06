@@ -17,6 +17,8 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private const val CACHED_PREFETCH_WINDOW_BYTES = 1024L * 1024L
+
 /** One app playback session over the SDK's bounded rolling range stream. */
 internal class SteamContentSdkVideoStreamSession(
     private val sessionLease: SteamContentSdkSessionBroker.Lease,
@@ -58,6 +60,16 @@ internal class SteamContentSdkVideoStreamSession(
                 val seek = pendingSeek.get() || requested.kind == WorkshopVideoReadKind.SEEK
                 val rebuffered = pendingRebuffer.get()
                 val demand = requested.toSdkDemand(rebuffered)
+                if (stream.isCachedWindow(demand.position, CACHED_PREFETCH_WINDOW_BYTES)) {
+                    if (rebuffered) pendingRebuffer.compareAndSet(true, false)
+                    if (seek) pendingSeek.compareAndSet(true, false)
+                    Log.i(
+                        "WallHubVideoDemand",
+                        "demand_skipped cached_window position=${demand.position} " +
+                            "kind=${requested.kind.name.lowercase()} window=$CACHED_PREFETCH_WINDOW_BYTES",
+                    )
+                    continue
+                }
                 runCatching { stream.updatePlaybackDemand(demand) }
                     .onSuccess { snapshot ->
                         if (rebuffered) pendingRebuffer.compareAndSet(true, false)
