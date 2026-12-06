@@ -1089,4 +1089,5 @@
     <string name='detail_composition_orientation_fix_compact'>仅当画面图层上下颠倒时开启（WE 移动端兼容）</string>
     <string name='home_subscribe'>订阅</string>
     <string name='settings_action_subscribe'>订阅</string>
+    <string name='settings_doh_more_actions'>更多操作：%1$s</string>
 </resources>
