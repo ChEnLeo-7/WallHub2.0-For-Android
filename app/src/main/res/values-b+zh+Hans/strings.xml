@@ -83,4 +83,10 @@
     <string name='home_subscribe'>订阅</string>
     <string name='settings_action_subscribe'>订阅</string>
     <string name='settings_doh_more_actions'>更多操作：%1$s</string>
+    <string name='settings_doh_stat_available'>可用</string>
+    <string name='settings_doh_stat_fastest'>最快</string>
+    <string name='settings_doh_stat_selected'>已选</string>
+    <string name='settings_doh_latency_compact'>%1$d ms</string>
+    <string name='settings_doh_unavailable_compact'>不可用</string>
+    <string name='settings_doh_selected_compact'>已选 %1$d</string>
 </resources>

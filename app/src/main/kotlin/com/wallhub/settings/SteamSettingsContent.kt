@@ -10,6 +10,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.TopAppBar
@@ -25,11 +26,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.KeyboardActions
@@ -38,6 +41,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -479,9 +483,13 @@ internal fun SteamAccessDohEditor(
     modifier: Modifier = Modifier,
 ) {
     var addDialogVisible by rememberSaveable { mutableStateOf(false) }
+    var infoVisible by rememberSaveable { mutableStateOf(false) }
     val statusByEndpoint = endpointStatuses.associateBy { status -> status.endpoint }
     val selectedCount = endpointStatuses.count { status -> status.selected }
     val enabledCount = endpoints.count { endpoint -> endpoint !in disabledEndpoints }
+    val availableCount = endpointStatuses.count { status -> status.available }
+    val fastestLatencyMs = endpointStatuses.filter { it.available }.mapNotNull { it.latencyMs }.minOrNull()
+    val maxLatencyMs = endpointStatuses.mapNotNull { it.latencyMs }.maxOrNull()?.coerceAtLeast(1L) ?: 1L
     val regions =
         listOf(
             com.wallhub.android.core.model.SteamDohRegion.DOMESTIC,
@@ -514,7 +522,8 @@ internal fun SteamAccessDohEditor(
                 Column {
                     Text(text = stringResource(R.string.settings_doh_routes), style = MaterialTheme.typography.titleLarge)
                     Text(
-                        text = stringResource(R.string.settings_doh_enabled_count, enabledCount, endpoints.size),
+                        text = stringResource(R.string.settings_doh_enabled_count, enabledCount, endpoints.size) +
+                            " · " + stringResource(R.string.settings_doh_selected_compact, selectedCount),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -531,8 +540,10 @@ internal fun SteamAccessDohEditor(
                         text = stringResource(R.string.settings_doh_unsaved),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(end = WallHubSpacing.md),
                     )
+                }
+                IconButton(onClick = { infoVisible = true }) {
+                    Icon(Icons.Outlined.Info, contentDescription = stringResource(R.string.settings_doh_routes))
                 }
             },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
@@ -542,22 +553,7 @@ internal fun SteamAccessDohEditor(
             contentPadding = PaddingValues(horizontal = WallHubSpacing.md, vertical = WallHubSpacing.xs),
             verticalArrangement = Arrangement.spacedBy(WallHubSpacing.sm),
         ) {
-            item(key = "doh-header") {
-                Column(verticalArrangement = Arrangement.spacedBy(WallHubSpacing.xxs)) {
-                    Text(
-                        text = stringResource(R.string.settings_doh_auto_explanation),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
-                        text = stringResource(R.string.settings_steam_probe_disclosure),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-
-            item(key = "doh-auto-selection") {
+            item(key = "doh-summary") {
                 ElevatedCard(
                     modifier = Modifier.fillMaxWidth(),
                     shape = MaterialTheme.shapes.large,
@@ -565,33 +561,50 @@ internal fun SteamAccessDohEditor(
                         containerColor = MaterialTheme.colorScheme.surfaceContainer,
                     ),
                 ) {
-                    ListItem(
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        leadingContent = {
-                            Icon(
-                                imageVector = Icons.Outlined.Speed,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
+                    Column {
+                        ListItem(
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                            leadingContent = {
+                                Icon(
+                                    imageVector = Icons.Outlined.Speed,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
+                            },
+                            headlineContent = {
+                                Text(
+                                    text = stringResource(R.string.settings_doh_auto_selection),
+                                    style = MaterialTheme.typography.titleSmall,
+                                )
+                            },
+                            trailingContent = {
+                                Badge(
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                                ) {
+                                    Text(selectedCount.toString())
+                                }
+                            },
+                        )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = WallHubSpacing.md, vertical = WallHubSpacing.sm),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                        ) {
+                            DohSummaryStat(
+                                value = availableCount.toString(),
+                                label = stringResource(R.string.settings_doh_stat_available),
                             )
-                        },
-                        headlineContent = {
-                            Text(
-                                text = stringResource(R.string.settings_doh_auto_selection),
-                                style = MaterialTheme.typography.titleSmall,
+                            DohSummaryStat(
+                                value = fastestLatencyMs?.let { "$it ms" } ?: "—",
+                                label = stringResource(R.string.settings_doh_stat_fastest),
                             )
-                        },
-                        supportingContent = {
-                            Text(
-                                text =
-                                    if (endpointStatuses.isEmpty()) {
-                                        stringResource(R.string.settings_doh_waiting_for_benchmark)
-                                    } else {
-                                        stringResource(R.string.settings_doh_selected_count, selectedCount)
-                                    },
-                                style = MaterialTheme.typography.bodySmall,
+                            DohSummaryStat(
+                                value = selectedCount.toString(),
+                                label = stringResource(R.string.settings_doh_stat_selected),
                             )
-                        },
-                    )
+                        }
+                    }
                 }
             }
 
@@ -645,6 +658,7 @@ internal fun SteamAccessDohEditor(
                                             SteamAccessDohEndpointItem(
                                                 endpoint = endpoint,
                                                 displayName = catalogEndpoint.provider,
+                                                maxLatencyMs = maxLatencyMs,
                                                 enabled = endpoint !in disabledEndpoints,
                                                 selected = status?.selected == true,
                                                 measured = status != null,
@@ -678,9 +692,6 @@ internal fun SteamAccessDohEditor(
             ) {
                 Text(stringResource(R.string.settings_action_reset))
             }
-            TextButton(onClick = onCancel) {
-                Text(stringResource(R.string.settings_action_cancel))
-            }
             Spacer(modifier = Modifier.weight(1f))
             Button(
                 onClick = onSave,
@@ -689,6 +700,24 @@ internal fun SteamAccessDohEditor(
                 Text(stringResource(R.string.settings_action_save_changes))
             }
         }
+    }
+
+    if (infoVisible) {
+        AlertDialog(
+            onDismissRequest = { infoVisible = false },
+            title = { Text(stringResource(R.string.settings_doh_routes)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(WallHubSpacing.sm)) {
+                    Text(stringResource(R.string.settings_doh_auto_explanation))
+                    Text(stringResource(R.string.settings_steam_probe_disclosure))
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { infoVisible = false }) {
+                    Text(stringResource(R.string.settings_action_keep_editing))
+                }
+            },
+        )
     }
 
     if (addDialogVisible) {
@@ -736,9 +765,26 @@ internal fun SteamAccessDohEditor(
 }
 
 @Composable
+private fun DohSummaryStat(
+    value: String,
+    label: String,
+) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(text = value, style = MaterialTheme.typography.titleMedium)
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Suppress("CyclomaticComplexMethod")
+@Composable
 private fun SteamAccessDohEndpointItem(
     endpoint: String,
     displayName: String,
+    maxLatencyMs: Long,
     enabled: Boolean,
     selected: Boolean,
     measured: Boolean,
@@ -786,30 +832,51 @@ private fun SteamAccessDohEndpointItem(
                 }
             },
             supportingContent = {
-                Column(verticalArrangement = Arrangement.spacedBy(WallHubSpacing.xxxs)) {
+                val latencyColor =
+                    when {
+                        !available -> MaterialTheme.colorScheme.error
+                        latencyMs == null -> MaterialTheme.colorScheme.onSurfaceVariant
+                        latencyMs <= 80L -> MaterialTheme.colorScheme.primary
+                        latencyMs <= 150L -> MaterialTheme.colorScheme.tertiary
+                        else -> MaterialTheme.colorScheme.error
+                    }
+                Column(verticalArrangement = Arrangement.spacedBy(WallHubSpacing.xxs)) {
                     Text(
                         text = endpoint,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Text(
-                        text =
-                            when {
-                                !enabled -> stringResource(R.string.settings_disabled)
-                                latencyMs != null && available -> stringResource(R.string.settings_doh_latency, latencyMs)
-                                measured && !available -> stringResource(R.string.settings_doh_unavailable)
-                                else -> stringResource(R.string.settings_doh_not_measured)
-                            },
-                        style = MaterialTheme.typography.labelMedium,
-                        color =
-                            when {
-                                selected -> MaterialTheme.colorScheme.primary
-                                latencyMs != null && available -> MaterialTheme.colorScheme.onSurfaceVariant
-                                else -> MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(WallHubSpacing.xs),
+                    ) {
+                        Text(
+                            text =
+                                when {
+                                    !enabled -> stringResource(R.string.settings_disabled)
+                                    latencyMs != null && available -> stringResource(R.string.settings_doh_latency_compact, latencyMs)
+                                    measured && !available -> stringResource(R.string.settings_doh_unavailable_compact)
+                                    else -> stringResource(R.string.settings_doh_not_measured)
+                                },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = latencyColor,
+                            modifier = Modifier.width(64.dp),
+                        )
+                        if (latencyMs != null && available) {
+                            LinearProgressIndicator(
+                                progress = { (latencyMs.toFloat() / maxLatencyMs.toFloat()).coerceIn(0.05f, 1f) },
+                                modifier = Modifier.weight(1f).height(6.dp),
+                                color = latencyColor,
+                                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                gapSize = 0.dp,
+                                drawStopIndicator = {},
+                            )
+                        } else {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
                 }
             },
             trailingContent = {

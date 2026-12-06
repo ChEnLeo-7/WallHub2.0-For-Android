@@ -1129,4 +1129,10 @@
     <string name='home_subscribe'>Subscribe</string>
     <string name='settings_action_subscribe'>Subscribe</string>
     <string name='settings_doh_more_actions'>More actions for %1$s</string>
+    <string name='settings_doh_stat_available'>Available</string>
+    <string name='settings_doh_stat_fastest'>Fastest</string>
+    <string name='settings_doh_stat_selected'>Selected</string>
+    <string name='settings_doh_latency_compact'>%1$d ms</string>
+    <string name='settings_doh_unavailable_compact'>N/A</string>
+    <string name='settings_doh_selected_compact'>Selected %1$d</string>
 </resources>
