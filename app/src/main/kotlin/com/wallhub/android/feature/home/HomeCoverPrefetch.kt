@@ -99,7 +99,7 @@ internal fun homeWorkshopCoverRequest(
 ): ImageRequest =
     ImageRequest
         .Builder(context.applicationContext)
-        .data(previewUrl)
+        .data(steamPreviewImageUrl(previewUrl, coverSizePx))
         .size(coverSizePx.coerceAtLeast(1), coverSizePx.coerceAtLeast(1))
         .precision(Precision.INEXACT)
         .scale(Scale.FILL)
@@ -293,6 +293,6 @@ private fun ConnectivityManager?.homeCoverPrefetchBudget(): HomeCoverPrefetchBud
 }
 
 private const val HOME_COVER_PREFETCH_TAG = "WallHubCoverPrefetch"
-internal const val MAX_HOME_COVER_PREFETCH_ITEMS = 8
-internal const val HOME_COVER_PREFETCH_CONCURRENCY = 2
+internal const val MAX_HOME_COVER_PREFETCH_ITEMS = 12
+internal const val HOME_COVER_PREFETCH_CONCURRENCY = 4
 internal const val HOME_COVER_PREFETCH_DEBOUNCE_MS = 120L

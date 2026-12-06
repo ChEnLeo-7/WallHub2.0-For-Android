@@ -35,7 +35,11 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
+import okhttp3.ConnectionPool
+import okhttp3.Dispatcher
+import okhttp3.Protocol
 import java.util.Locale
+import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 
 @HiltAndroidApp
@@ -137,10 +141,23 @@ class WallHubApplication :
                 .setWorkerFactory(workerFactory)
                 .build()
 
-    override fun newImageLoader(): ImageLoader =
-        ImageLoader
-            .Builder(this)
-            .okHttpClient(steamHttpClientFactory.newAnonymousReadBuilder().build())
+    override fun newImageLoader(): ImageLoader {
+        val imageClient =
+            steamHttpClientFactory
+                .newAnonymousReadBuilder()
+                .dispatcher(
+                    Dispatcher().apply {
+                        maxRequests = 64
+                        maxRequestsPerHost = 12
+                    },
+                )
+                .connectionPool(ConnectionPool(64, 5, TimeUnit.MINUTES))
+                .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
+                .retryOnConnectionFailure(true)
+                .build()
+        return ImageLoader
+                .Builder(this)
+                .okHttpClient(imageClient)
             .components {
                 add(WorkshopThumbnailFetcher.Factory(SteamWorkshopThumbnailCache(this@WallHubApplication, steamHttpClientFactory.newAnonymousReadBuilder())))
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -149,6 +166,7 @@ class WallHubApplication :
                     add(GifDecoder.Factory())
                 }
             }.build()
+    }
 
     private companion object {
         const val TAG = "WallHubApplication"
