@@ -56,6 +56,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -247,12 +251,42 @@ internal fun WallHubAdaptiveNavigationLayout(
 }
 
 /**
+ * A soft, two-part drop shadow close to a blurred platform shadow: a wide low-alpha halo plus a
+ * tight contact layer. Compose's elevation shadow cannot express blur radius or a downward offset,
+ * so the floating bar paints its own shadow instead.
+ */
+private fun Modifier.softFloatingNavigationShadow(cornerRadius: Dp): Modifier =
+    drawBehind {
+        val radiusPx = cornerRadius.toPx()
+        val blurPx = 24.dp.toPx()
+        val offsetYPx = 8.dp.toPx()
+        val layers = 16
+        for (layer in layers downTo 1) {
+            val progress = layer / layers.toFloat()
+            val spread = blurPx * progress
+            val alpha = 0.022f * (1f - progress) * (1f - progress)
+            drawRoundRect(
+                color = Color.Black.copy(alpha = alpha),
+                topLeft = Offset(-spread, offsetYPx * (1f - progress) - spread),
+                size = Size(size.width + spread * 2f, size.height + spread * 2f),
+                cornerRadius = CornerRadius(radiusPx + spread),
+            )
+        }
+        drawRoundRect(
+            color = Color.Black.copy(alpha = 0.03f),
+            topLeft = Offset(0f, 1.dp.toPx()),
+            size = Size(size.width, size.height),
+            cornerRadius = CornerRadius(radiusPx),
+        )
+    }
+
+/**
  * The floating bottom navigation: an M3 `Surface` pill that holds one selectable slot per
  * destination. The selected destination is a full-height capsule behind its icon and label, so the
  * indicator hugs both instead of the 64x32 icon-only box that `NavigationBarItem` draws. The
  * highlight is one shared capsule that slides between slots with the M3 Expressive spatial motion,
  * and the slots deliberately draw no ripple: a nav destination is a state switch, not an action.
- * The pill carries no border; the official elevation shadow separates it from the page.
+ * The pill carries no border; a soft layered drop shadow separates it from the page.
  */
 @Composable
 private fun WallHubFloatingNavigationBar(
@@ -270,10 +304,17 @@ private fun WallHubFloatingNavigationBar(
                 .padding(
                     horizontal = FLOATING_NAVIGATION_SIDE_PADDING,
                     vertical = FLOATING_NAVIGATION_VERTICAL_PADDING,
+                )
+                .then(
+                    if (style.navigation.floating) {
+                        Modifier.softFloatingNavigationShadow(cornerRadius = 30.dp)
+                    } else {
+                        Modifier
+                    },
                 ),
         shape = style.shapes.navigation,
         color = style.navigation.container,
-        shadowElevation = style.navigation.elevation,
+        shadowElevation = 0.dp,
     ) {
         BoxWithConstraints(
             modifier =
