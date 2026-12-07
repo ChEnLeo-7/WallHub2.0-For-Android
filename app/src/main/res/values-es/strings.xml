@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name='settings_discover_title'>Inicio</string>
+    <string name='settings_category_appearance_description'>Tema, color de acento y preferencias de inicio</string>
+    <string name='settings_doh_routes'>Rutas DoH</string>
+    <string name='settings_doh_enabled_count'>%1$d/%2$d activadas</string>
+    <string name='settings_doh_selected_compact'>%1$d seleccionadas</string>
+    <string name='settings_doh_unsaved'>Sin guardar</string>
+    <string name='settings_doh_auto_selection'>Selección automática</string>
+    <string name='settings_doh_waiting_for_benchmark'>Esperando la prueba de la red actual</string>
+    <string name='settings_doh_group_domestic'>Nacionales y regionales</string>
+    <string name='settings_doh_group_foreign'>Internacionales</string>
+    <string name='settings_doh_group_custom'>Personalizadas</string>
+    <string name='settings_doh_selected'>Seleccionada</string>
+    <string name='settings_doh_latency_compact'>%1$d ms</string>
+    <string name='settings_doh_unavailable_compact'>No disponible</string>
+    <string name='settings_doh_not_measured'>No medida en esta red</string>
+    <string name='settings_doh_move_up'>Mover %1$s hacia arriba</string>
+    <string name='settings_doh_move_down'>Mover %1$s hacia abajo</string>
+    <string name='settings_doh_more_actions'>Más acciones para %1$s</string>
+    <string name='settings_doh_stat_available'>Disponibles</string>
+    <string name='settings_doh_stat_fastest'>Más rápida</string>
+    <string name='settings_doh_stat_selected'>Seleccionadas</string>
+    <string name='settings_doh_fastest_value'>%1$d ms</string>
+    <string name='settings_doh_auto_explanation'>WallHub mide las rutas activadas en esta red y usa temporalmente los cinco proveedores nacionales y los cinco internacionales más rápidos. Las rutas personalizadas siguen siendo elegibles.</string>
+    <string name='settings_steam_probe_disclosure'>Al activarse, WallHub usa Google HTTPS para decidir el enrutamiento de Steam y rutas directas autenticadas dedicadas para las actualizaciones de GitHub y el curador de Discover.</string>
+    <string name='settings_add_url'>Añadir URL</string>
+    <string name='settings_https_doh_url'>URL DoH HTTPS</string>
+    <string name='settings_new_doh_url_description'>Las nuevas URL se activan y se añaden al final</string>
+    <string name='settings_action_keep_editing'>Seguir editando</string>
+    <string name='settings_action_reset'>Restablecer</string>
+    <string name='settings_action_cancel'>Cancelar</string>
+    <string name='settings_action_save_changes'>Guardar cambios</string>
+    <string name='settings_action_delete_doh_url'>Eliminar %1$s</string>
+    <string name='settings_enabled'>Activada</string>
+    <string name='settings_disabled'>Desactivada</string>
+    <string name='detail_composition_orientation_fix'>Corregir el volteo de capas de composición</string>
+    <string name='detail_composition_orientation_fix_compact'>Activar solo si las capas aparecen boca abajo (compatibilidad con WE móvil)</string>
+    <string name='settings_steam_automatic_anti_blocking'>Evitación automática de bloqueos</string>
+    <string name='settings_steam_service_access_description'>Mejora los servicios de Steam, las actualizaciones de GitHub y el curador de Discover cuando el acceso directo es incompleto</string>
+    <string name='settings_doh_enabled_summary'>%1$d/%2$d activadas; toca para gestionar la selección automática</string>
+    <string name='settings_doh_url_placeholder'>https://dns.example/dns-query</string>
+</resources>

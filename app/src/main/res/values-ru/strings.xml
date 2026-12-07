@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name='settings_discover_title'>Главная</string>
+    <string name='settings_category_appearance_description'>Тема, акцентный цвет и настройки главной</string>
+    <string name='settings_doh_routes'>Маршруты DoH</string>
+    <string name='settings_doh_enabled_count'>Включено: %1$d/%2$d</string>
+    <string name='settings_doh_selected_compact'>Выбрано: %1$d</string>
+    <string name='settings_doh_unsaved'>Не сохранено</string>
+    <string name='settings_doh_auto_selection'>Автоматический выбор</string>
+    <string name='settings_doh_waiting_for_benchmark'>Ожидание теста текущей сети</string>
+    <string name='settings_doh_group_domestic'>Местные и региональные</string>
+    <string name='settings_doh_group_foreign'>Международные</string>
+    <string name='settings_doh_group_custom'>Пользовательские</string>
+    <string name='settings_doh_selected'>Выбран</string>
+    <string name='settings_doh_latency_compact'>%1$d мс</string>
+    <string name='settings_doh_unavailable_compact'>Недоступен</string>
+    <string name='settings_doh_not_measured'>Не измерялся в этой сети</string>
+    <string name='settings_doh_move_up'>Переместить %1$s вверх</string>
+    <string name='settings_doh_move_down'>Переместить %1$s вниз</string>
+    <string name='settings_doh_more_actions'>Другие действия для %1$s</string>
+    <string name='settings_doh_stat_available'>Доступно</string>
+    <string name='settings_doh_stat_fastest'>Самый быстрый</string>
+    <string name='settings_doh_stat_selected'>Выбрано</string>
+    <string name='settings_doh_fastest_value'>%1$d мс</string>
+    <string name='settings_doh_auto_explanation'>WallHub измеряет включённые маршруты в этой сети и временно использует пять самых быстрых местных и пять международных провайдеров. Пользовательские маршруты также участвуют.</string>
+    <string name='settings_steam_probe_disclosure'>После включения WallHub использует Google HTTPS для выбора маршрутизации Steam и отдельные аутентифицированные прямые маршруты для обновлений GitHub и куратора Discover.</string>
+    <string name='settings_add_url'>Добавить URL</string>
+    <string name='settings_https_doh_url'>HTTPS DoH URL</string>
+    <string name='settings_new_doh_url_description'>Новые URL включаются и добавляются в конец</string>
+    <string name='settings_action_keep_editing'>Продолжить редактирование</string>
+    <string name='settings_action_reset'>Сбросить</string>
+    <string name='settings_action_cancel'>Отмена</string>
+    <string name='settings_action_save_changes'>Сохранить изменения</string>
+    <string name='settings_action_delete_doh_url'>Удалить %1$s</string>
+    <string name='settings_enabled'>Включено</string>
+    <string name='settings_disabled'>Отключено</string>
+    <string name='detail_composition_orientation_fix'>Исправить переворот слоёв композиции</string>
+    <string name='detail_composition_orientation_fix_compact'>Включать только если слои отображаются вверх ногами (совместимость с WE на мобильных)</string>
+    <string name='settings_steam_automatic_anti_blocking'>Автоматический обход блокировок</string>
+    <string name='settings_steam_service_access_description'>Улучшает доступ к сервисам Steam, обновлениям GitHub и куратору Discover, когда прямое подключение неполное</string>
+    <string name='settings_doh_enabled_summary'>Включено: %1$d/%2$d; нажмите, чтобы настроить автовыбор</string>
+    <string name='settings_doh_url_placeholder'>https://dns.example/dns-query</string>
+</resources>

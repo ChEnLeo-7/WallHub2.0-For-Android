@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name='settings_discover_title'>Accueil</string>
+    <string name='settings_category_appearance_description'>Thème, couleur d\'accentuation et préférences d\'accueil</string>
+    <string name='settings_doh_routes'>Routes DoH</string>
+    <string name='settings_doh_enabled_count'>%1$d/%2$d activées</string>
+    <string name='settings_doh_selected_compact'>%1$d sélectionnées</string>
+    <string name='settings_doh_unsaved'>Non enregistré</string>
+    <string name='settings_doh_auto_selection'>Sélection automatique</string>
+    <string name='settings_doh_waiting_for_benchmark'>En attente du test du réseau actuel</string>
+    <string name='settings_doh_group_domestic'>Nationales et régionales</string>
+    <string name='settings_doh_group_foreign'>Internationales</string>
+    <string name='settings_doh_group_custom'>Personnalisées</string>
+    <string name='settings_doh_selected'>Sélectionnée</string>
+    <string name='settings_doh_latency_compact'>%1$d ms</string>
+    <string name='settings_doh_unavailable_compact'>Indisponible</string>
+    <string name='settings_doh_not_measured'>Non mesurée sur ce réseau</string>
+    <string name='settings_doh_move_up'>Déplacer %1$s vers le haut</string>
+    <string name='settings_doh_move_down'>Déplacer %1$s vers le bas</string>
+    <string name='settings_doh_more_actions'>Plus d\'actions pour %1$s</string>
+    <string name='settings_doh_stat_available'>Disponibles</string>
+    <string name='settings_doh_stat_fastest'>La plus rapide</string>
+    <string name='settings_doh_stat_selected'>Sélectionnées</string>
+    <string name='settings_doh_fastest_value'>%1$d ms</string>
+    <string name='settings_doh_auto_explanation'>WallHub mesure les routes activées sur ce réseau, puis utilise temporairement les cinq fournisseurs nationaux et les cinq fournisseurs internationaux les plus rapides. Les routes personnalisées restent éligibles.</string>
+    <string name='settings_steam_probe_disclosure'>Une fois activé, WallHub utilise Google HTTPS pour déterminer le routage Steam et des routes directes authentifiées dédiées aux mises à jour GitHub et au curateur Discover.</string>
+    <string name='settings_add_url'>Ajouter une URL</string>
+    <string name='settings_https_doh_url'>URL DoH HTTPS</string>
+    <string name='settings_new_doh_url_description'>Les nouvelles URL sont activées et ajoutées à la fin</string>
+    <string name='settings_action_keep_editing'>Continuer l\'édition</string>
+    <string name='settings_action_reset'>Réinitialiser</string>
+    <string name='settings_action_cancel'>Annuler</string>
+    <string name='settings_action_save_changes'>Enregistrer</string>
+    <string name='settings_action_delete_doh_url'>Supprimer %1$s</string>
+    <string name='settings_enabled'>Activée</string>
+    <string name='settings_disabled'>Désactivée</string>
+    <string name='detail_composition_orientation_fix'>Corriger le retournement des calques de composition</string>
+    <string name='detail_composition_orientation_fix_compact'>À activer uniquement si les calques apparaissent à l\'envers (compatibilité WE mobile)</string>
+    <string name='settings_steam_automatic_anti_blocking'>Contournement automatique</string>
+    <string name='settings_steam_service_access_description'>Renforce les services Steam, les mises à jour GitHub et le curateur Discover lorsque l\'accès direct est incomplet</string>
+    <string name='settings_doh_enabled_summary'>%1$d/%2$d activées ; appuyez pour gérer la sélection automatique</string>
+    <string name='settings_doh_url_placeholder'>https://dns.example/dns-query</string>
+</resources>

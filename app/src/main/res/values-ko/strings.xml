@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name='settings_discover_title'>홈 관련</string>
+    <string name='settings_category_appearance_description'>테마, 강조 색상 및 홈 환경설정</string>
+    <string name='settings_doh_routes'>DoH 경로</string>
+    <string name='settings_doh_enabled_count'>%1$d/%2$d 사용 중</string>
+    <string name='settings_doh_selected_compact'>%1$d개 선택됨</string>
+    <string name='settings_doh_unsaved'>저장되지 않음</string>
+    <string name='settings_doh_auto_selection'>자동 선택</string>
+    <string name='settings_doh_waiting_for_benchmark'>현재 네트워크 벤치마크 대기 중</string>
+    <string name='settings_doh_group_domestic'>국내 및 지역</string>
+    <string name='settings_doh_group_foreign'>해외</string>
+    <string name='settings_doh_group_custom'>사용자 지정</string>
+    <string name='settings_doh_selected'>선택됨</string>
+    <string name='settings_doh_latency_compact'>%1$d ms</string>
+    <string name='settings_doh_unavailable_compact'>사용 불가</string>
+    <string name='settings_doh_not_measured'>이 네트워크에서 측정되지 않음</string>
+    <string name='settings_doh_move_up'>%1$s 위로 이동</string>
+    <string name='settings_doh_move_down'>%1$s 아래로 이동</string>
+    <string name='settings_doh_more_actions'>%1$s에 대한 추가 작업</string>
+    <string name='settings_doh_stat_available'>사용 가능</string>
+    <string name='settings_doh_stat_fastest'>가장 빠름</string>
+    <string name='settings_doh_stat_selected'>선택됨</string>
+    <string name='settings_doh_fastest_value'>%1$d ms</string>
+    <string name='settings_doh_auto_explanation'>WallHub는 이 네트워크에서 활성화된 경로를 측정한 뒤 가장 빠른 국내 5개와 해외 5개 제공자를 임시로 사용합니다. 사용자 지정 경로도 계속 사용할 수 있습니다.</string>
+    <string name='settings_steam_probe_disclosure'>활성화하면 WallHub가 Google HTTPS로 Steam 경로를 결정하고 GitHub 업데이트 및 Discover 큐레이터에 인증된 전용 직접 경로를 사용합니다.</string>
+    <string name='settings_add_url'>URL 추가</string>
+    <string name='settings_https_doh_url'>HTTPS DoH URL</string>
+    <string name='settings_new_doh_url_description'>새 URL은 활성화되어 목록 끝에 추가됩니다</string>
+    <string name='settings_action_keep_editing'>계속 편집</string>
+    <string name='settings_action_reset'>초기화</string>
+    <string name='settings_action_cancel'>취소</string>
+    <string name='settings_action_save_changes'>변경 사항 저장</string>
+    <string name='settings_action_delete_doh_url'>%1$s 삭제</string>
+    <string name='settings_enabled'>사용</string>
+    <string name='settings_disabled'>사용 안 함</string>
+    <string name='detail_composition_orientation_fix'>구성 레이어 뒤집힘 수정</string>
+    <string name='detail_composition_orientation_fix_compact'>레이어가 거꾸로 보일 때만 활성화(WE 모바일 호환)</string>
+    <string name='settings_steam_automatic_anti_blocking'>자동 차단 우회</string>
+    <string name='settings_steam_service_access_description'>직접 액세스가 불완전할 때 Steam 서비스, GitHub 앱 업데이트 및 Discover 큐레이터 연결을 강화합니다</string>
+    <string name='settings_doh_enabled_summary'>%1$d/%2$d 사용 중, 자동 선택을 관리하려면 탭하세요</string>
+    <string name='settings_doh_url_placeholder'>https://dns.example/dns-query</string>
+</resources>

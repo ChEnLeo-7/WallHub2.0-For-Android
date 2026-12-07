@@ -596,7 +596,7 @@ internal fun SteamAccessDohEditor(
                                 label = stringResource(R.string.settings_doh_stat_available),
                             )
                             DohSummaryStat(
-                                value = fastestLatencyMs?.let { "$it ms" } ?: "—",
+                                value = fastestLatencyMs?.let { stringResource(R.string.settings_doh_fastest_value, it) } ?: "—",
                                 label = stringResource(R.string.settings_doh_stat_fastest),
                             )
                             DohSummaryStat(
@@ -729,7 +729,7 @@ internal fun SteamAccessDohEditor(
                     value = endpointText,
                     onValueChange = onEndpointTextChange,
                     label = { Text(stringResource(R.string.settings_https_doh_url)) },
-                    placeholder = { Text("https://dns.example/dns-query") },
+                    placeholder = { Text(stringResource(R.string.settings_doh_url_placeholder)) },
                     supportingText = {
                         Text(endpointError ?: stringResource(R.string.settings_new_doh_url_description))
                     },

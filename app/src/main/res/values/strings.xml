@@ -98,7 +98,7 @@
     <string name='settings_category_steam'>Steam</string>
     <string name='settings_category_steam_description'>Account, service access, and Workshop data source</string>
     <string name='settings_category_appearance'>Appearance</string>
-    <string name='settings_category_appearance_description'>Theme, accent color, and Discover preferences</string>
+    <string name='settings_category_appearance_description'>Theme, accent color, and home preferences</string>
     <string name='settings_action_back'>Back</string>
     <string name='settings_diagnostics_title'>Diagnostics &amp; support</string>
     <string name='settings_diagnostic_log_description'>Includes device, network route, request timing, and error-chain details with sign-in credentials removed</string>
@@ -188,7 +188,7 @@
     <string name='settings_hue_value'>Hue %1$d°</string>
     <string name='settings_saturation_value'>Saturation %1$d%%</string>
     <string name='settings_brightness_value'>Brightness %1$d%%</string>
-    <string name='settings_discover_title'>Discover</string>
+    <string name='settings_discover_title'>Home page</string>
     <string name='settings_items_per_page'>Items per page</string>
     <string name='settings_pagination'>Pagination</string>
     <string name='settings_pagination_infinite'>Infinite scroll</string>
@@ -1135,4 +1135,6 @@
     <string name='settings_doh_latency_compact'>%1$d ms</string>
     <string name='settings_doh_unavailable_compact'>N/A</string>
     <string name='settings_doh_selected_compact'>Selected %1$d</string>
+    <string name='settings_doh_fastest_value'>%1$d ms</string>
+    <string name='settings_doh_url_placeholder'>https://dns.example/dns-query</string>
 </resources>

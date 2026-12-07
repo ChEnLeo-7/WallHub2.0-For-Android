@@ -98,7 +98,7 @@
     <string name='settings_category_steam'>Steam</string>
     <string name='settings_category_steam_description'>账户、服务访问与创意工坊数据源</string>
     <string name='settings_category_appearance'>外观</string>
-    <string name='settings_category_appearance_description'>主题、强调色与发现页偏好</string>
+    <string name='settings_category_appearance_description'>主题、强调色与首页偏好</string>
     <string name='settings_action_back'>返回</string>
     <string name='settings_diagnostics_title'>诊断与支持</string>
     <string name='settings_diagnostic_log_description'>包含设备、网络路由、请求耗时与错误链，已移除登录凭据</string>
@@ -183,7 +183,7 @@
     <string name='settings_hue_value'>色相 %1$d°</string>
     <string name='settings_saturation_value'>饱和度 %1$d%%</string>
     <string name='settings_brightness_value'>亮度 %1$d%%</string>
-    <string name='settings_discover_title'>发现页</string>
+    <string name='settings_discover_title'>首页相关</string>
     <string name='settings_items_per_page'>每页项目数</string>
     <string name='settings_pagination'>分页方式</string>
     <string name='settings_pagination_infinite'>瀑布流拼接</string>
@@ -1096,4 +1096,6 @@
     <string name='settings_doh_latency_compact'>%1$d ms</string>
     <string name='settings_doh_unavailable_compact'>不可用</string>
     <string name='settings_doh_selected_compact'>已选 %1$d</string>
+    <string name='settings_doh_fastest_value'>%1$d ms</string>
+    <string name='settings_doh_url_placeholder'>https://dns.example/dns-query</string>
 </resources>

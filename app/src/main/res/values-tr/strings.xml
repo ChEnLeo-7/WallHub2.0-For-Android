@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name='settings_discover_title'>Ana sayfa</string>
+    <string name='settings_category_appearance_description'>Tema, vurgu rengi ve ana sayfa tercihleri</string>
+    <string name='settings_doh_routes'>DoH rotaları</string>
+    <string name='settings_doh_enabled_count'>%1$d/%2$d etkin</string>
+    <string name='settings_doh_selected_compact'>%1$d seçili</string>
+    <string name='settings_doh_unsaved'>Kaydedilmedi</string>
+    <string name='settings_doh_auto_selection'>Otomatik seçim</string>
+    <string name='settings_doh_waiting_for_benchmark'>Geçerli ağ testi bekleniyor</string>
+    <string name='settings_doh_group_domestic'>Yerel ve bölgesel</string>
+    <string name='settings_doh_group_foreign'>Uluslararası</string>
+    <string name='settings_doh_group_custom'>Özel</string>
+    <string name='settings_doh_selected'>Seçili</string>
+    <string name='settings_doh_latency_compact'>%1$d ms</string>
+    <string name='settings_doh_unavailable_compact'>Kullanılamıyor</string>
+    <string name='settings_doh_not_measured'>Bu ağda ölçülmedi</string>
+    <string name='settings_doh_move_up'>%1$s öğesini yukarı taşı</string>
+    <string name='settings_doh_move_down'>%1$s öğesini aşağı taşı</string>
+    <string name='settings_doh_more_actions'>%1$s için diğer işlemler</string>
+    <string name='settings_doh_stat_available'>Kullanılabilir</string>
+    <string name='settings_doh_stat_fastest'>En hızlı</string>
+    <string name='settings_doh_stat_selected'>Seçili</string>
+    <string name='settings_doh_fastest_value'>%1$d ms</string>
+    <string name='settings_doh_auto_explanation'>WallHub bu ağda etkin rotaları ölçer, ardından en hızlı beş yerel ve beş uluslararası sağlayıcıyı geçici olarak kullanır. Özel rotalar da kullanılabilir.</string>
+    <string name='settings_steam_probe_disclosure'>Etkinleştirildiğinde WallHub, Steam yönlendirmesini belirlemek için Google HTTPS kullanır; GitHub güncellemeleri ve Discover küratörü için kimliği doğrulanmış özel doğrudan rotalar kullanır.</string>
+    <string name='settings_add_url'>URL ekle</string>
+    <string name='settings_https_doh_url'>HTTPS DoH URL</string>
+    <string name='settings_new_doh_url_description'>Yeni URL etkinleştirilir ve sona eklenir</string>
+    <string name='settings_action_keep_editing'>Düzenlemeye devam et</string>
+    <string name='settings_action_reset'>Sıfırla</string>
+    <string name='settings_action_cancel'>İptal</string>
+    <string name='settings_action_save_changes'>Değişiklikleri kaydet</string>
+    <string name='settings_action_delete_doh_url'>%1$s öğesini sil</string>
+    <string name='settings_enabled'>Etkin</string>
+    <string name='settings_disabled'>Devre dışı</string>
+    <string name='detail_composition_orientation_fix'>Kompozisyon katmanı ters çevrilmesini düzelt</string>
+    <string name='detail_composition_orientation_fix_compact'>Yalnızca katmanlar baş aşağı görünüyorsa etkinleştir (WE mobil uyumluluğu)</string>
+    <string name='settings_steam_automatic_anti_blocking'>Otomatik engel atlama</string>
+    <string name='settings_steam_service_access_description'>Doğrudan erişim eksik olduğunda Steam hizmetlerini, GitHub güncellemelerini ve Discover küratörünü güçlendirir</string>
+    <string name='settings_doh_enabled_summary'>%1$d/%2$d etkin; otomatik seçimi yönetmek için dokunun</string>
+    <string name='settings_doh_url_placeholder'>https://dns.example/dns-query</string>
+</resources>
