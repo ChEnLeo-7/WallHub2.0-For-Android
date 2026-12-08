@@ -1,0 +1,183 @@
+name: Release APK Build
+
+# Manual, build-only workflow: produces a release APK (arm64-v8a) from the latest source on the
+# dispatched ref. It never creates a GitHub Release, never tags, and runs no unit tests, detekt,
+# ktlint, or lint budgets — the fastest path to an installable APK. The Steam Content SDK AAR is
+# built from the pinned SDK commit on the runner; because runner-built native bytes are not
+# portable across hosts, the artifact lock is regenerated inside the runner after staging (the
+# regenerated lock stays on the runner and is never committed).
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-apk-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-release-apk:
+    name: Build release APK (no tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      WALLHUB_STEAM_CONTENT_SDK_REPO: ${{ github.workspace }}/steam-content-sdk
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Require Steam Content SDK repository configuration
+        env:
+          SDK_REPOSITORY: ${{ vars.WALLHUB_STEAM_CONTENT_SDK_REPOSITORY }}
+        run: test -n "$SDK_REPOSITORY"
+
+      - name: Read locked Steam Content SDK commit
+        id: sdk_ref
+        run: |
+          python - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          from pathlib import Path
+
+          lock = json.loads(Path("config/steam-content-sdk.lock.json").read_text(encoding="utf-8"))
+          print(f"sha={lock['sdkSource']['commit']}")
+          PY
+
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.WALLHUB_STEAM_CONTENT_SDK_REPOSITORY }}
+          ref: ${{ steps.sdk_ref.outputs.sha }}
+          path: steam-content-sdk
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+
+      - uses: dtolnay/rust-toolchain@1.98.0
+        with:
+          targets: aarch64-linux-android
+
+      - name: Cache Rust dependencies and SDK build artifacts
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            steam-content-sdk/target
+          key: cargo-${{ runner.os }}-${{ hashFiles('steam-content-sdk/Cargo.lock') }}
+          restore-keys: |
+            cargo-${{ runner.os }}-
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.12.1
+
+      - uses: android-actions/setup-android@v4
+
+      - name: Install Android SDK packages
+        run: yes | sdkmanager "platforms;android-36" "build-tools;35.0.0" "ndk;27.0.12077973"
+
+      - name: Install Gradle 8.12.1
+        run: |
+          curl -sSL -o "$RUNNER_TEMP/gradle.zip" https://services.gradle.org/distributions/gradle-8.12.1-bin.zip
+          unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
+          echo "GRADLE_PATH=$RUNNER_TEMP/gradle-8.12.1/bin/gradle" >> "$GITHUB_ENV"
+
+      - name: Prefetch Steam Content SDK Rust dependencies
+        run: |
+          cd steam-content-sdk
+          cargo fetch --locked
+
+      - name: Stage locked native dependencies (build SDK AAR from pinned source)
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.0.12077973
+          GRADLE: ${{ env.GRADLE_PATH }}
+        run: |
+          chmod +x scripts/stage-android-native-dependencies.sh scripts/build-etc2.sh
+          scripts/stage-android-native-dependencies.sh
+
+      - name: Refresh SDK artifact lock for the runner-built AAR
+        run: python scripts/sdk-artifact-lock.py generate --sdk-repo "$WALLHUB_STEAM_CONTENT_SDK_REPO"
+
+      - name: Ensure a fresh APK version
+        run: |
+          python - <<'PY' >> "$GITHUB_ENV"
+          import subprocess
+          from pathlib import Path
+
+          def read_version() -> str:
+              props = {}
+              for line in Path("version.properties").read_text(encoding="utf-8").splitlines():
+                  line = line.strip()
+                  if line and not line.startswith("#") and "=" in line:
+                      key, value = line.split("=", 1)
+                      props[key.strip()] = int(value.strip())
+              return f"{props['major']}.{props['minor']}.{props['patch']:02d}"
+
+          current = read_version()
+          ledger = Path("config/apk-versions.txt")
+          last = None
+          if ledger.is_file():
+              rows = [
+                  line
+                  for line in ledger.read_text(encoding="utf-8").splitlines()
+                  if line.strip() and not line.strip().startswith("#")
+              ]
+              if rows:
+                  last = rows[-1].split("|")[0].strip()
+          if current == last:
+              # The version already produced a published APK; bump inside the runner only
+              # (the bumped version.properties stays on the runner and is never committed).
+              subprocess.run(["pwsh", "scripts/bump-version.ps1"], check=True, capture_output=True)
+          print(f"APK_VERSION={read_version()}")
+          PY
+
+      - name: Decode release keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.WALLHUB_RELEASE_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "WALLHUB_RELEASE_STORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+            echo "APK_SIGNING=release-signed (pinned published identity enforced by Gradle)" >> "$GITHUB_ENV"
+          else
+            echo "::warning::WALLHUB_RELEASE_KEYSTORE_BASE64 is not set; the APK will be debug-signed."
+            echo "APK_SIGNING=debug-signed (not the published identity)" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build release APK (assembleRelease, no tests)
+        env:
+          WALLHUB_RELEASE_STORE_PASSWORD: ${{ secrets.WALLHUB_RELEASE_STORE_PASSWORD }}
+          WALLHUB_RELEASE_KEY_ALIAS: ${{ secrets.WALLHUB_RELEASE_KEY_ALIAS }}
+          WALLHUB_RELEASE_KEY_PASSWORD: ${{ secrets.WALLHUB_RELEASE_KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:assembleRelease
+
+      - name: Prepare named APK and job summary
+        id: apk
+        run: |
+          APK=$(find app/build/outputs/apk/release -name '*.apk' -print -quit)
+          DEST="WallHub-${APK_VERSION}-arm64-v8a.apk"
+          cp "$APK" "$DEST"
+          SHA=$(sha256sum "$DEST" | cut -d' ' -f1)
+          SIZE=$(du -h "$DEST" | cut -f1)
+          {
+            echo "## Release APK built"
+            echo ""
+            echo "- Version: ${APK_VERSION}"
+            echo "- File: ${DEST}"
+            echo "- SHA-256: ${SHA}"
+            echo "- Size: ${SIZE}"
+            echo "- Signing: ${APK_SIGNING}"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "apk_name=${DEST}" >> "$GITHUB_OUTPUT"
+          echo "apk_path=${GITHUB_WORKSPACE}/${DEST}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.apk.outputs.apk_name }}
+          path: ${{ steps.apk.outputs.apk_path }}
+          if-no-files-found: error
