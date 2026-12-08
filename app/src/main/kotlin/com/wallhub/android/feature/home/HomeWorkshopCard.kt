@@ -17,7 +17,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.OpenInNew
@@ -56,6 +58,7 @@ import com.wallhub.android.core.designsystem.wallHubStyle
 import com.wallhub.android.core.format.formatByteSize
 import com.wallhub.android.core.format.formatCompactCount
 import com.wallhub.android.core.model.HomeCardAction
+import com.wallhub.android.core.model.SubscriptionState
 import com.wallhub.android.core.model.WorkshopSummary
 import com.wallhub.android.core.model.WorkshopType
 
@@ -158,6 +161,14 @@ internal fun HomeWorkshopCard(
                     }
                 }
             }
+            if (item.subscriptionState == SubscriptionState.SUBSCRIBED) {
+                HomeSubscribedBadge(
+                    modifier =
+                        Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(WallHubSpacing.sm),
+                )
+            }
         }
         Column(
             modifier = Modifier.fillMaxWidth().padding(WallHubSpacing.sm),
@@ -249,11 +260,21 @@ private fun HomeListCardContent(
             modifier = Modifier.fillMaxSize(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            WallHubCoverImage(
-                model = homeWorkshopCoverRequest(context, item.previewUrl.orEmpty(), coverSizePx),
-                contentDescription = title,
-                modifier = Modifier.size(96.dp),
-            )
+            Box {
+                WallHubCoverImage(
+                    model = homeWorkshopCoverRequest(context, item.previewUrl.orEmpty(), coverSizePx),
+                    contentDescription = title,
+                    modifier = Modifier.size(96.dp),
+                )
+                if (item.subscriptionState == SubscriptionState.SUBSCRIBED) {
+                    HomeSubscribedBadge(
+                        modifier =
+                            Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(WallHubSpacing.sm),
+                    )
+                }
+            }
             Column(
                 modifier =
                     Modifier
@@ -347,6 +368,29 @@ private fun HomeCardStatistic(
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
+        )
+    }
+}
+
+/**
+ * Text-free "subscribed" marker overlaid on a home card cover. The theme-driven container keeps it
+ * legible over any artwork, and the check matches the quick sheet's subscribed state. The description
+ * is spoken by accessibility services but never drawn on screen.
+ */
+@Composable
+private fun HomeSubscribedBadge(
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier,
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.Check,
+            contentDescription = stringResource(R.string.home_subscribed),
+            modifier = Modifier.padding(3.dp).size(12.dp),
         )
     }
 }

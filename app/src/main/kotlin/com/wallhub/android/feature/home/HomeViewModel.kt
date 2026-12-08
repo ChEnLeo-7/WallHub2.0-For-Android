@@ -23,6 +23,7 @@ import com.wallhub.android.core.model.SettingsRepository
 import com.wallhub.android.core.model.SteamAccessRepository
 import com.wallhub.android.core.model.SteamSessionPhase
 import com.wallhub.android.core.model.SteamSessionRepository
+import com.wallhub.android.core.model.SubscriptionState
 import com.wallhub.android.core.model.WorkshopAuthorPlaceholder
 import com.wallhub.android.core.model.WorkshopBrowseQuery
 import com.wallhub.android.core.model.workshopDetailTagSearch
@@ -32,6 +33,7 @@ import com.wallhub.android.core.model.WorkshopRepository
 import com.wallhub.android.core.model.WorkshopSummary
 import com.wallhub.android.core.model.WorkshopDetail
 import com.wallhub.android.data.downloads.DownloadTimingTelemetry
+import com.wallhub.android.data.steam.SubscribedWorkshopIndex
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import android.util.Log
@@ -59,6 +61,7 @@ class HomeViewModel
         @ApplicationContext private val applicationContext: Context,
         private val workshopRepository: WorkshopRepository,
         private val accountWorkshopRepository: AccountWorkshopRepository,
+        private val subscribedWorkshopIndex: SubscribedWorkshopIndex,
         private val steamSessionRepository: SteamSessionRepository,
         private val settingsRepository: SettingsRepository,
         private val steamAccessRepository: SteamAccessRepository,
@@ -147,6 +150,20 @@ class HomeViewModel
                     filtersRestored = true
                     preferencesInitialized = true
                     if (firstPreferences || requiresReload) refresh()
+                }
+            }
+            viewModelScope.launch {
+                steamSessionRepository.session.collect { session ->
+                    val accountName = session.accountName
+                    if (
+                        session.phase == SteamSessionPhase.SIGNED_IN &&
+                        session.isConnected &&
+                        accountName != null
+                    ) {
+                        // Signing in or reconnecting must upgrade an already visible feed without
+                        // waiting for the next manual refresh.
+                        mergeSubscribedStates(requestVersion)
+                    }
                 }
             }
         }
@@ -465,6 +482,7 @@ class HomeViewModel
                                     },
                             )
                     }
+                    subscribedWorkshopIndex.noteMutation(accountName, item.id, subscribed)
                     effectChannel.send(
                         HomeEffect.ShowMessage(
                             if (subscribed) R.string.detail_subscribe_submitted else R.string.detail_unsubscribe_submitted,
@@ -478,6 +496,41 @@ class HomeViewModel
                     effectChannel.send(HomeEffect.ShowMessage(R.string.home_subscribe_failed))
                 } finally {
                     subscriptionMutations -= item.id
+                }
+            }
+        }
+
+        /**
+         * Upgrades loaded items to SUBSCRIBED when the signed-in account's subscription index contains them.
+         * Public browse pages never carry personal subscription state, so this background merge is what lets
+         * the home UI report an already subscribed item. Only UNKNOWN states are upgraded, the index build
+         * never blocks the feed, and the request version discards results for a stale feed.
+         */
+        private fun mergeSubscribedStates(version: Long) {
+            val session = steamSessionRepository.session.value
+            val accountName = session.accountName
+            if (session.phase != SteamSessionPhase.SIGNED_IN || !session.isConnected || accountName == null) return
+            viewModelScope.launch {
+                val ids =
+                    try {
+                        subscribedWorkshopIndex.subscribedIds(accountName)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Throwable) {
+                        null
+                    } ?: return@launch
+                if (version != requestVersion) return@launch
+                val state = mutableState.value
+                val updatedItems =
+                    state.items.map { item ->
+                        if (item.subscriptionState == SubscriptionState.UNKNOWN && item.id in ids) {
+                            item.copy(subscriptionState = SubscriptionState.SUBSCRIBED)
+                        } else {
+                            item
+                        }
+                    }
+                if (updatedItems != state.items) {
+                    mutableState.value = state.copy(items = updatedItems)
                 }
             }
         }
@@ -552,6 +605,7 @@ class HomeViewModel
                             } else {
                                 completedState
                             }
+                        mergeSubscribedStates(version)
                     } catch (error: TimeoutCancellationException) {
                         if (version != requestVersion) return@launch
                         Log.w(HOME_LOG_TAG, "home initial load timed out after ${HOME_INITIAL_LOAD_TIMEOUT_MS}ms")

@@ -1,5 +1,12 @@
 package com.wallhub.android.feature.home
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,6 +26,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Notifications
@@ -212,20 +220,36 @@ private fun HomeCardQuickSheetContent(
             }
             item {
                 Button(
-                    onClick = {
-                        content.onSetSubscribed(item, !subscribed)
-                        onDismiss()
-                    },
+                    // The sheet stays open so the state change plays its transition; the ViewModel already
+                    // ignores duplicate mutations for the same item while a request is in flight.
+                    onClick = { content.onSetSubscribed(item, !subscribed) },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                     contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
                 ) {
-                    Icon(Icons.Outlined.Notifications, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.size(8.dp))
-                    Text(
-                        stringResource(
-                            if (subscribed) R.string.detail_unsubscribe else R.string.detail_subscribe,
-                        ),
-                    )
+                    AnimatedContent(
+                        targetState = subscribed,
+                        transitionSpec = {
+                            (fadeIn(tween(180)) + slideInVertically { height -> height / 3 }) togetherWith
+                                (fadeOut(tween(120)) + slideOutVertically { height -> -height / 3 })
+                        },
+                        label = "HomeCardSubscribeState",
+                    ) { isSubscribed ->
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = if (isSubscribed) Icons.Outlined.Check else Icons.Outlined.Notifications,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                stringResource(
+                                    if (isSubscribed) R.string.home_subscribed else R.string.home_subscribe,
+                                ),
+                            )
+                        }
+                    }
                 }
             }
         }
