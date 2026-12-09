@@ -459,6 +459,14 @@ class HomeViewModel
                 emitEffect(HomeEffect.ShowMessage(R.string.home_subscribe_sign_in_required))
                 return
             }
+            // Flip the feed state optimistically so the quick sheet's AnimatedContent plays on tap.
+            // The in-flight subscriptionMutations gate already blocks a second tap until the write settles.
+            val previousSubscriptionState =
+                mutableState.value.items.firstOrNull { it.id == item.id }?.subscriptionState
+            applySubscriptionState(
+                item.id,
+                if (subscribed) SubscriptionState.SUBSCRIBED else SubscriptionState.NOT_SUBSCRIBED,
+            )
             viewModelScope.launch {
                 try {
                     val interaction =
@@ -468,20 +476,7 @@ class HomeViewModel
                             subscribed = subscribed,
                             summary = item,
                         )
-                    val state = mutableState.value
-                    if (state.items.any { it.id == item.id }) {
-                        mutableState.value =
-                            state.copy(
-                                items =
-                                    state.items.map { current ->
-                                        if (current.id == item.id) {
-                                            current.copy(subscriptionState = interaction.subscriptionState)
-                                        } else {
-                                            current
-                                        }
-                                    },
-                            )
-                    }
+                    applySubscriptionState(item.id, interaction.subscriptionState)
                     subscribedWorkshopIndex.noteMutation(accountName, item.id, subscribed)
                     effectChannel.send(
                         HomeEffect.ShowMessage(
@@ -491,6 +486,8 @@ class HomeViewModel
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Throwable) {
+                    // Restore the pre-tap state so the optimistic flip never outlives a failed write.
+                    previousSubscriptionState?.let { applySubscriptionState(item.id, it) }
                     // The card still reports failure, but the cause must stay available for a bug report.
                     Log.w(HOME_LOG_TAG, "home subscribe failed item=${item.id}", error)
                     effectChannel.send(HomeEffect.ShowMessage(R.string.home_subscribe_failed))
@@ -498,6 +495,22 @@ class HomeViewModel
                     subscriptionMutations -= item.id
                 }
             }
+        }
+
+        private fun applySubscriptionState(workshopId: Long, newState: SubscriptionState) {
+            val state = mutableState.value
+            if (state.items.none { it.id == workshopId }) return
+            mutableState.value =
+                state.copy(
+                    items =
+                        state.items.map { current ->
+                            if (current.id == workshopId) {
+                                current.copy(subscriptionState = newState)
+                            } else {
+                                current
+                            }
+                        },
+                )
         }
 
         /**
