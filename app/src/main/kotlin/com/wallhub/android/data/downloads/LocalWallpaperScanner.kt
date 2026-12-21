@@ -15,6 +15,7 @@ import com.wallhub.android.core.database.FormalTaskRecordEntity
 import com.wallhub.android.core.database.LocalWallpaperStateEntity
 import com.wallhub.android.core.designsystem.canWritePublicDownloadsDirectly
 import com.wallhub.android.core.model.AppPreferences
+import com.wallhub.android.core.model.LocalProjectFile
 import com.wallhub.android.core.model.LocalWallpaperFormat
 import com.wallhub.android.core.model.LocalWallpaperResource
 import com.wallhub.android.core.model.LocalWallpaperScanIssue
@@ -385,7 +386,15 @@ internal fun LocalWallpaperFileRepository.inspectProjectDirectory(
             tags = tags[id].orEmpty().toSet(),
             importRequestedAt = state?.importRequestedAt,
         )
-    projectContentUris[id] = siblings.map(ScanNode::uri).distinct().map(Uri::toString)
+    val parentPrefix = if (parent.isBlank()) "" else "$parent/"
+    projectContentUris[id] =
+        siblings
+            .map { node ->
+                LocalProjectFile(
+                    relativePath = node.relativePath.removePrefix(parentPrefix),
+                    contentUri = node.uri.toString(),
+                )
+            }.distinctBy { it.relativePath }
     return resource
 }
 
@@ -727,7 +736,7 @@ internal const val MAX_MAGIC_LENGTH = 64
 internal const val MAX_PACKAGE_PATH_LENGTH = 16 * 1024
 internal const val MAX_PACKAGE_ENTRY_COUNT = 200_000L
 internal const val MAX_ZIP_ENTRIES_TO_INSPECT = 4_096
-internal const val MAX_PROJECT_JSON_BYTES = 1024 * 1024
+internal const val MAX_PROJECT_JSON_BYTES = 16 * 1024 * 1024
 private val WORKSHOP_ID_PATTERN = Regex("(?:^|[-_ ])(\\d{5,})(?=$|[-_ ])")
 internal val VIDEO_EXTENSIONS = setOf("mp4", "webm", "mkv", "mov", "avi", "m4v")
 private val HTML_EXTENSIONS = setOf("html", "htm")

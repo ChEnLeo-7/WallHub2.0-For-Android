@@ -9,6 +9,7 @@ import com.wallhub.android.core.database.FormalTaskRecordDao
 import com.wallhub.android.core.database.FormalTaskRecordEntity
 import com.wallhub.android.core.database.LocalWallpaperMetadataDao
 import com.wallhub.android.core.database.LocalWallpaperStateEntity
+import com.wallhub.android.core.model.LocalProjectFile
 import com.wallhub.android.core.model.LocalWallpaperDeleteResult
 import com.wallhub.android.core.model.LocalWallpaperRepository
 import com.wallhub.android.core.model.LocalWallpaperResource
@@ -56,7 +57,7 @@ class LocalWallpaperFileRepository
     ) : LocalWallpaperRepository {
         internal val applicationContext = context.applicationContext
         internal val resolver = applicationContext.contentResolver
-        internal val projectContentUris = ConcurrentHashMap<String, List<String>>()
+        internal val projectContentUris = ConcurrentHashMap<String, List<LocalProjectFile>>()
 
         override fun scan(): Flow<LocalWallpaperScanSnapshot> =
             flow {
@@ -210,12 +211,15 @@ class LocalWallpaperFileRepository
             )
         }
 
+        override fun projectFiles(resourceId: String): List<LocalProjectFile> =
+            projectContentUris[resourceId].orEmpty()
+
         override suspend fun delete(resource: LocalWallpaperResource): LocalWallpaperDeleteResult {
             if (runCatching { Uri.parse(resource.contentUri) }.isFailure) {
                 return LocalWallpaperDeleteResult(false, applicationContext.getString(R.string.backend_local_invalid_file_uri))
             }
             return runCatching {
-                val uris = (projectContentUris[resource.id].orEmpty() + resource.contentUri).distinct()
+                val uris = (projectContentUris[resource.id].orEmpty().map { it.contentUri } + resource.contentUri).distinct()
                 var deletedCount = 0
                 uris.asReversed().forEach { rawUri ->
                     val target = Uri.parse(rawUri)

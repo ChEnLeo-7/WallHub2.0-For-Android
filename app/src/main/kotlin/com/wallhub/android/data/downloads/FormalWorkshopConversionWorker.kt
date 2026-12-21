@@ -284,10 +284,12 @@ internal class FormalWorkshopConversionWorker(
                     ) {
                         settleCaughtExportFailure(latest, error)
                     } else {
-                        fail(
-                            task = latest ?: task,
-                            failure = classifyConversionFailure(error),
-                        )
+                        val failure = classifyConversionFailure(error)
+                        if (failure.reasonCode == PROJECT_JSON_SIZE_REASON) {
+                            settleProjectJsonSizeDegraded(latest ?: task)
+                        } else {
+                            fail(task = latest ?: task, failure = failure)
+                        }
                     }
                 }
             } finally {
@@ -707,6 +709,25 @@ internal class FormalWorkshopConversionWorker(
         return Result.success()
     }
 
+    /**
+     * Project metadata beyond the defensive read cap cannot be converted to MPKG, but the downloaded
+     * originals are intact. Settle as a completed originals-only task with the format switched to ZIP so
+     * the download is not marked failed and the export entry produces a ZIP of the preserved originals.
+     */
+    private suspend fun settleProjectJsonSizeDegraded(task: FormalTaskRecordEntity): Result {
+        clearFailedConversionCheckpoint(task)
+        taskDao.upsertPreservingExecutionIntent(
+            task.copy(
+                status = DownloadStatus.COMPLETED.name,
+                exportFormat = ExportFormat.ZIP.name,
+                message = applicationContext.getString(R.string.backend_conversion_degraded_project_json),
+                updatedAt = System.currentTimeMillis(),
+            ),
+            preserveExportTransaction = false,
+        )
+        return Result.success()
+    }
+
     @Suppress("TooGenericExceptionCaught")
     private suspend fun clearFailedConversionCheckpoint(task: FormalTaskRecordEntity) {
         try {
@@ -890,6 +911,8 @@ internal class FormalWorkshopConversionWorker(
     }
 }
 
+private const val PROJECT_JSON_SIZE_REASON = "project_json_size"
+
 internal data class ConversionFailure(
     val reasonCode: String,
     val fallbackMessage: String,
@@ -915,6 +938,7 @@ internal fun classifyConversionFailure(error: Throwable): ConversionFailure {
             causes.any { it is PkgFormatException } -> "scene_package_invalid"
             causes.any { it is PkgSourceException } -> "source_container_invalid"
             causes.any { it is StaleConversionSourceException } -> "conversion_failed"
+            causes.any { it is ProjectJsonSizeLimitException } -> PROJECT_JSON_SIZE_REASON
             causes.any { throwable ->
                 throwable is IllegalArgumentException || throwable is IllegalStateException
             } -> "project_invalid"
@@ -934,6 +958,7 @@ private fun conversionFailureMessage(
         "scene_package_invalid" -> context.getString(R.string.backend_conversion_failure_scene_package)
         "source_container_invalid" -> context.getString(R.string.backend_conversion_failure_source_container)
         "project_invalid" -> context.getString(R.string.backend_conversion_failure_project)
+        PROJECT_JSON_SIZE_REASON -> context.getString(R.string.backend_conversion_degraded_project_json)
         else -> context.getString(R.string.backend_conversion_failure_generic)
     }
 

@@ -632,7 +632,9 @@ fun DownloadsScreen(
 
     WallHubPageScaffold(
         title = stringResource(R.string.downloads_title),
-        showBackButton = true,
+        // MD3E reaches Downloads through the bottom navigation, so the top-left back
+        // affordance is redundant there; the classic layout keeps its back button.
+        showBackButton = !bettbox,
         onNavigateUp = onBack,
         actions = {
             if (bettbox) {

@@ -2184,15 +2184,6 @@ private fun LibraryWorkshopCard(
         item = item,
         coordinator = contextMenuCoordinator,
         onOpen = onClick,
-        onSearchAuthor = onSearchAuthor,
-        authorDisplayName = authorDisplayName,
-        onAuthorDisplayNameRequested = onAuthorNameRequested,
-        onDownload = onDownload,
-        removeActionLabel = collection.removeActionLabelOrNull(),
-        onRemoveFromCollection = onRemoveFromCollection,
-        onPlayVideo = onPlayVideo,
-        onCopyText = onCopyText,
-        onOpenSteam = onOpenSteam,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column {

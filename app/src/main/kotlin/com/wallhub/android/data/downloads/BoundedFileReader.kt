@@ -24,6 +24,11 @@ internal fun java.io.InputStream.readBytesBounded(maxBytes: Int): ByteArray {
     return output.toByteArray()
 }
 
+/** Raised when a bounded read hits its defensive cap; conversion degrades instead of failing the task. */
+internal class ProjectJsonSizeLimitException(
+    message: String,
+) : IllegalArgumentException(message)
+
 private fun readBoundedUtf8File(
     file: File,
     maxBytes: Long,
@@ -32,7 +37,9 @@ private fun readBoundedUtf8File(
     require(maxBytes in 0..Int.MAX_VALUE.toLong()) { "Invalid byte limit for $label: $maxBytes" }
     require(file.isFile) { "$label is missing: $file" }
     val length = file.length()
-    require(length <= maxBytes) { "$label exceeds the $maxBytes-byte read limit: $length bytes" }
+    if (length > maxBytes) {
+        throw ProjectJsonSizeLimitException("$label exceeds the $maxBytes-byte read limit: $length bytes")
+    }
     return file.inputStream().buffered().use { input ->
         val bytes = ByteArray(length.toInt())
         var offset = 0
@@ -41,7 +48,9 @@ private fun readBoundedUtf8File(
             require(read > 0) { "$label changed or ended while being read" }
             offset += read
         }
-        require(input.read() < 0) { "$label grew beyond the $maxBytes-byte read limit while being read" }
+        if (input.read() >= 0) {
+            throw ProjectJsonSizeLimitException("$label grew beyond the $maxBytes-byte read limit while being read")
+        }
         bytes.toString(Charsets.UTF_8)
     }
 }

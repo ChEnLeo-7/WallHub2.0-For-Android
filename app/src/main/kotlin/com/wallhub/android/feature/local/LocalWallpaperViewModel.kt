@@ -7,6 +7,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.wallhub.android.R
+import com.wallhub.android.core.model.LocalProjectFile
 import com.wallhub.android.core.model.LocalWallpaperImportState
 import com.wallhub.android.core.model.LocalWallpaperRepository
 import com.wallhub.android.core.model.LocalWallpaperResource
@@ -330,6 +331,10 @@ sealed interface LocalWallpaperAction {
         val resource: LocalWallpaperResource,
     ) : LocalWallpaperAction
 
+    data class ImportWebToWallpaperEngine(
+        val resource: LocalWallpaperResource,
+    ) : LocalWallpaperAction
+
     data class ImportLaunched(
         val resourceId: String,
     ) : LocalWallpaperAction
@@ -364,6 +369,11 @@ sealed interface LocalWallpaperEffect {
 
     data class ImportToWallpaperEngine(
         val resource: LocalWallpaperResource,
+    ) : LocalWallpaperEffect
+
+    data class ImportWebToWallpaperEngine(
+        val resource: LocalWallpaperResource,
+        val files: List<LocalProjectFile>,
     ) : LocalWallpaperEffect
 
     data class ShowMessage(
@@ -865,6 +875,13 @@ class LocalWallpaperViewModel
                 is LocalWallpaperAction.ImportToWallpaperEngine ->
                     emitEffect(
                         LocalWallpaperEffect.ImportToWallpaperEngine(action.resource),
+                    )
+                is LocalWallpaperAction.ImportWebToWallpaperEngine ->
+                    emitEffect(
+                        LocalWallpaperEffect.ImportWebToWallpaperEngine(
+                            action.resource,
+                            repository.projectFiles(action.resource.id),
+                        ),
                     )
                 is LocalWallpaperAction.ImportLaunched -> markImportRequested(action.resourceId)
                 is LocalWallpaperAction.SystemActionFailed -> showMessage(action.message)

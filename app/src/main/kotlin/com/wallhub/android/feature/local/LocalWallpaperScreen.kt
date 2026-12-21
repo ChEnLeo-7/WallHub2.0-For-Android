@@ -140,10 +140,12 @@ import com.wallhub.android.core.designsystem.wallHubStyle
 import com.wallhub.android.core.designsystem.WallHubDropdownMenu
 import com.wallhub.android.core.designsystem.WallHubDropdownMenuItem
 import com.wallhub.android.core.designsystem.WallHubToolbarSearchTitle
+import com.wallhub.android.data.downloads.LocalProjectZipWriter
 import com.wallhub.android.data.downloads.WorkshopExportMimeTypes
 import com.wallhub.android.data.downloads.WorkshopThumbnail
 import com.wallhub.android.core.format.formatByteSize
 import com.wallhub.android.core.designsystem.rememberWallHubDirectionalCollapseConnection
+import com.wallhub.android.core.model.LocalProjectFile
 import com.wallhub.android.core.model.LocalWallpaperFormat
 import com.wallhub.android.core.model.LocalWallpaperImportState
 import com.wallhub.android.core.model.LocalWallpaperResource
@@ -227,6 +229,8 @@ private fun LocalWallpaperEffectHandler(
     val importFailed = stringResource(R.string.local_import_failed)
     val readResourceFailed = stringResource(R.string.local_read_resource_failed)
     val wallpaperEngineNotInstalled = stringResource(R.string.local_wallpaper_engine_not_installed)
+    val moduleNotInstalled = stringResource(R.string.local_module_not_installed)
+    val webImportLaunched = stringResource(R.string.local_web_import_launched)
     val directoryLauncher =
         rememberLauncherForActivityResult(
             contract = ActivityResultContracts.OpenDocumentTree(),
@@ -265,6 +269,8 @@ private fun LocalWallpaperEffectHandler(
         onOpenWorkshopDetail,
         readResourceFailed,
         wallpaperEngineNotInstalled,
+        moduleNotInstalled,
+        webImportLaunched,
     ) {
         viewModel.effects.collect { effect ->
             when (effect) {
@@ -310,6 +316,31 @@ private fun LocalWallpaperEffectHandler(
                         viewModel.onAction(
                             LocalWallpaperAction.SystemActionFailed(
                                 importFailed,
+                            ),
+                        )
+                    }
+                }
+                is LocalWallpaperEffect.ImportWebToWallpaperEngine -> {
+                    launchWebWallpaperEngineImport(
+                        context = context,
+                        resource = effect.resource,
+                        files = effect.files,
+                        notInstalledMessage = wallpaperEngineNotInstalled,
+                        moduleNotInstalledMessage = moduleNotInstalled,
+                        importFailedMessage = importFailed,
+                    ).onSuccess {
+                        viewModel.onAction(
+                            LocalWallpaperAction.ImportLaunched(effect.resource.id),
+                        )
+                        Toast.makeText(
+                            context.applicationContext,
+                            webImportLaunched,
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }.onFailure {
+                        viewModel.onAction(
+                            LocalWallpaperAction.SystemActionFailed(
+                                it.message ?: importFailed,
                             ),
                         )
                     }
@@ -2027,10 +2058,12 @@ private fun LocalDetailActionsCard(
         icon = Icons.Outlined.Settings,
     ) {
         val onPrimaryAction = {
-            if (resource.format == LocalWallpaperFormat.MPKG) {
-                onSystemAction(LocalWallpaperAction.ImportToWallpaperEngine(resource))
-            } else {
-                onSystemAction(LocalWallpaperAction.OpenResource(resource))
+            when {
+                resource.format == LocalWallpaperFormat.MPKG ->
+                    onSystemAction(LocalWallpaperAction.ImportToWallpaperEngine(resource))
+                resource.format == LocalWallpaperFormat.HTML ->
+                    onSystemAction(LocalWallpaperAction.ImportWebToWallpaperEngine(resource))
+                else -> onSystemAction(LocalWallpaperAction.OpenResource(resource))
             }
         }
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
@@ -2244,13 +2277,18 @@ private fun ResourcePrimaryActionButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val importLabelRes =
+        when (resource.format) {
+            LocalWallpaperFormat.MPKG, LocalWallpaperFormat.HTML -> R.string.local_import_wallpaper_engine
+            else -> null
+        }
     Button(
         onClick = onClick,
         modifier = modifier.heightIn(min = WallHubSpacing.xxl),
     ) {
         Icon(
             imageVector =
-                if (resource.format == LocalWallpaperFormat.MPKG) {
+                if (importLabelRes != null) {
                     Icons.Outlined.PhoneAndroid
                 } else {
                     Icons.AutoMirrored.Outlined.OpenInNew
@@ -2259,11 +2297,7 @@ private fun ResourcePrimaryActionButton(
         )
         Spacer(modifier = Modifier.width(WallHubSpacing.xs))
         Text(
-            if (resource.format == LocalWallpaperFormat.MPKG) {
-                stringResource(R.string.local_import_wallpaper_engine)
-            } else {
-                stringResource(R.string.local_open_file)
-            },
+            stringResource(importLabelRes ?: R.string.local_open_file),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -2586,6 +2620,117 @@ private fun launchWallpaperEngineImport(
     }
 }
 
+private fun launchWebWallpaperEngineImport(
+    context: android.content.Context,
+    resource: LocalWallpaperResource,
+    files: List<LocalProjectFile>,
+    notInstalledMessage: String,
+    moduleNotInstalledMessage: String,
+    importFailedMessage: String,
+): Result<Unit> {
+    val officialComponent =
+        ComponentName(
+            WALLPAPER_ENGINE_PACKAGE,
+            WALLPAPER_ENGINE_IMPORT_ACTIVITY,
+        )
+    val coexistComponent =
+        ComponentName(
+            COEXIST_WALLPAPER_ENGINE_PACKAGE,
+            WALLPAPER_ENGINE_IMPORT_ACTIVITY,
+        )
+    val targetPackage =
+        when {
+            runCatching { context.packageManager.getActivityInfo(officialComponent, 0) }.isSuccess ->
+                WALLPAPER_ENGINE_PACKAGE
+            runCatching { context.packageManager.getActivityInfo(coexistComponent, 0) }.isSuccess ->
+                COEXIST_WALLPAPER_ENGINE_PACKAGE
+            else ->
+                return Result.failure(IllegalStateException(notInstalledMessage))
+        }
+    val component =
+        if (targetPackage == WALLPAPER_ENGINE_PACKAGE) officialComponent else coexistComponent
+    // 二改识别：主信号＝APK 资产标记（NPatch 二改包必带 assets/npatch/ 目录，
+    // 与签名密钥、版本号更新解耦，装好即存在）；兜底＝作者证书指纹列表。
+    // 二改包内自带模块（NPatch 内嵌），无需独立 LSP 模块，故跳过模块探测直接交接。
+    val moddedByNpatchAssets =
+        runCatching {
+            val pi = context.packageManager.getPackageInfo(targetPackage, 0)
+            val sourceDir = pi.applicationInfo?.sourceDir ?: return@runCatching false
+            java.util.zip.ZipFile(sourceDir).use { zip ->
+                zip.entries().asSequence().any { it.name.startsWith("assets/npatch/") }
+            }
+        }.getOrDefault(false)
+    val moddedByCert =
+        runCatching {
+            val pi =
+                context.packageManager.getPackageInfo(
+                    targetPackage,
+                    android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES,
+                )
+            val signer = pi.signingInfo?.apkContentsSigners?.firstOrNull()
+            signer != null &&
+                java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(signer.toByteArray())
+                    .joinToString("") { "%02x".format(it) }
+                    .lowercase() in AUTHOR_MODED_CERT_SHA256S
+        }.getOrDefault(false)
+    val modded = moddedByNpatchAssets || moddedByCert
+    // Explicitly launching the module's probe activity bypasses package-visibility
+    // restrictions; ActivityNotFoundException means the module is not installed.
+    // 共存版二改包内自带模块（NPatch 内嵌），不依赖独立安装的模块包，故仅官方版纯包路径强制探测。
+    if (targetPackage == WALLPAPER_ENGINE_PACKAGE && !modded) {
+        val moduleInstalled =
+            runCatching {
+                context.startActivity(
+                    Intent().setComponent(
+                        ComponentName(
+                            WALLPAPER_ENGINE_PLUS_PACKAGE,
+                            WALLPAPER_ENGINE_PLUS_PROBE_ACTIVITY,
+                        ),
+                    ),
+                )
+            }.isSuccess
+        if (!moduleInstalled) {
+            return Result.failure(IllegalStateException(moduleNotInstalledMessage))
+        }
+    }
+    // Directory-based projects are re-packed from their files; standalone ZIP web wallpapers
+    // already form a complete archive, so they are copied through as-is.
+    val zip =
+        if (files.isNotEmpty()) {
+            LocalProjectZipWriter.writeProjectZip(context, resource.title, files).getOrNull()
+        } else {
+            LocalProjectZipWriter.copyStandaloneZip(
+                context,
+                resource.title,
+                Uri.parse(resource.contentUri),
+            ).getOrNull()
+        } ?: return Result.failure(IllegalStateException(importFailedMessage))
+    val uri =
+        shareableUri(context, zip.toURI().toString())
+            ?: return Result.failure(IllegalStateException(importFailedMessage))
+    val intent =
+        Intent(Intent.ACTION_VIEW).apply {
+            this.component = component
+            putExtra(WEB_IMPORT_URI_EXTRA, uri.toString())
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+    val launched =
+        runCatching {
+            context.grantUriPermission(
+                targetPackage,
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION,
+            )
+            context.startActivity(intent)
+        }
+    return if (launched.isSuccess) {
+        Result.success(Unit)
+    } else {
+        Result.failure(IllegalStateException(importFailedMessage))
+    }
+}
+
 private fun shareableUri(
     context: android.content.Context,
     rawUri: String,
@@ -2701,3 +2846,9 @@ private enum class LocalHeaderMode {
 
 private const val WALLPAPER_ENGINE_PACKAGE = "io.wallpaperengine.weclient"
 private const val WALLPAPER_ENGINE_IMPORT_ACTIVITY = "io.wallpaperengine.weclient.BrowseActivity"
+private const val COEXIST_WALLPAPER_ENGINE_PACKAGE = "io.wallpaperengine.nxdyy"
+private const val WALLPAPER_ENGINE_PLUS_PACKAGE = "io.wallpaper.soundfix"
+private const val WALLPAPER_ENGINE_PLUS_PROBE_ACTIVITY = "io.wallpaper.soundfix.ModuleProbeActivity"
+private val AUTHOR_MODED_CERT_SHA256S =
+    setOf("08b00b38cd98762bf261952c2c1014c09208ac2c278fd3085421994a516c3e23")
+private const val WEB_IMPORT_URI_EXTRA = "io.wallpaper.soundfix.web_import_uri"

@@ -17,6 +17,7 @@
 
     <queries>
         <package android:name="io.wallpaperengine.weclient" />
+        <package android:name="io.wallpaperengine.nxdyy" />
     </queries>
 
     <application

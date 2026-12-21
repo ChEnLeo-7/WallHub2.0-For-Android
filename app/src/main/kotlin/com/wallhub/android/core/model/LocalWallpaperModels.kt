@@ -50,6 +50,12 @@ data class LocalWallpaperResource(
             }
 }
 
+/** A single file inside a local directory-based wallpaper project; [relativePath] is relative to the project root. */
+data class LocalProjectFile(
+    val relativePath: String,
+    val contentUri: String,
+)
+
 data class LocalWallpaperSource(
     val id: String,
     val label: String,
