@@ -102,6 +102,10 @@ class DataStoreSettingsRepository
             store.setHomeBottomBarAutoHide(enabled)
         }
 
+        override suspend fun setInteractionHapticsEnabled(enabled: Boolean) {
+            store.setInteractionHapticsEnabled(enabled)
+        }
+
         override suspend fun setDiscoverResultsColumns(columns: Int) {
             store.setDiscoverResultsColumns(columns)
         }
@@ -152,6 +156,14 @@ class DataStoreSettingsRepository
             disabledEndpoints: Set<String>,
         ) {
             store.setSteamAccessDohEndpoints(endpoints, disabledEndpoints)
+        }
+
+        override suspend fun setSteamDohCatalogVersion(version: Int) {
+            store.setSteamDohCatalogVersion(version)
+        }
+
+        override suspend fun setSteamAccessDohEndpointScores(scores: String) {
+            store.setSteamAccessDohEndpointScores(scores)
         }
 
         override suspend fun setSteamAccessHosts(hosts: String) {

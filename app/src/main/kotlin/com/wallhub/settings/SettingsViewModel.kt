@@ -8,6 +8,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.wallhub.android.R
 import com.wallhub.android.app.AppLocaleController
+import com.wallhub.android.app.SetupWizardReplayBus
 import com.wallhub.android.core.model.AccentPreference
 import com.wallhub.android.core.model.AppLanguage
 import com.wallhub.android.core.model.AppPreferences
@@ -29,6 +30,7 @@ import com.wallhub.android.core.model.ThemeSchemeStyle
 import com.wallhub.android.core.model.VisualStyle
 import com.wallhub.android.core.model.WorkshopVideoStreamRepository
 import com.wallhub.android.data.downloads.WorkshopSourceCacheManager
+import com.wallhub.android.data.steamaccess.SteamAccessManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -58,6 +60,7 @@ class SettingsViewModel
         private val appUpdateRepository: AppUpdateRepository,
         private val workshopVideoStreamRepository: WorkshopVideoStreamRepository,
         private val workshopSourceCacheManager: WorkshopSourceCacheManager,
+        private val steamAccessManager: SteamAccessManager,
     ) : ViewModel() {
         private val mutableDiagnosticExportState = MutableStateFlow(DiagnosticExportUiState())
         private val mutableWorkshopSourceCacheState = MutableStateFlow(WorkshopSourceCacheUiState())
@@ -103,6 +106,23 @@ class SettingsViewModel
             mutableAppLanguage.value = appLocaleController.current()
         }
 
+        private var dohBenchmarkJob: Job? = null
+
+        /** Re-races every enabled DoH endpoint on the current network and refreshes the drawer statuses. */
+        suspend fun benchmarkDohEndpoints() {
+            val running = dohBenchmarkJob
+            if (running != null && running.isActive) {
+                running.join()
+                return
+            }
+            val job =
+                viewModelScope.launch {
+                    steamAccessManager.benchmarkDohEndpoints()
+                }
+            dohBenchmarkJob = job
+            job.join()
+        }
+
         fun onAction(action: SettingsAction) {
             action.toEffect()?.let(effectChannel::trySend) ?: handleStateAction(action)
         }
@@ -141,6 +161,7 @@ class SettingsViewModel
                 is SettingsAction.HomeFiltersRememberedChanged -> setHomeFiltersRemembered(action.enabled)
                 is SettingsAction.HomeTopInfoChanged -> setHomeTopInfoVisible(action.visible)
                 is SettingsAction.HomeBottomBarAutoHideChanged -> setHomeBottomBarAutoHide(action.enabled)
+                is SettingsAction.InteractionHapticsChanged -> setInteractionHapticsEnabled(action.enabled)
                 else -> return false
             }
             return true
@@ -290,6 +311,10 @@ class SettingsViewModel
 
         private fun setHomeBottomBarAutoHide(enabled: Boolean) {
             viewModelScope.launch { settingsRepository.setHomeBottomBarAutoHide(enabled) }
+        }
+
+        private fun setInteractionHapticsEnabled(enabled: Boolean) {
+            viewModelScope.launch { settingsRepository.setInteractionHapticsEnabled(enabled) }
         }
 
         private fun setDownloadPreferences(
@@ -451,7 +476,7 @@ class SettingsViewModel
         }
 
         private fun restartSetupWizard() {
-            viewModelScope.launch { settingsRepository.setSetupWizardCompleted(false) }
+            SetupWizardReplayBus.start()
         }
 
         private fun checkForAppUpdate() {

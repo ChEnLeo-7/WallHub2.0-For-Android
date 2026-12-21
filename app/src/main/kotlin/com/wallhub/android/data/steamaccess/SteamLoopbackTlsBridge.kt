@@ -120,10 +120,14 @@ internal class SteamLoopbackTlsBridge
             var selectedRoute: SteamAccessManager.AcceleratedRoute? = null
             var selectedWebRoute: SteamAccessManager.WebAcceleratedRoute? = null
             var tunnelEstablished = false
+            var failureHost: String? = null
+            var failurePort = 0
             try {
                 clientSocket.soTimeout = HEADER_TIMEOUT_MS
                 clientSocket.tcpNoDelay = true
                 val request = readConnectRequest(clientSocket)
+                failureHost = request.host.lowercase().trimEnd('.')
+                failurePort = request.port
                 if (request.authorization == cdnAuthorization) {
                     val host = SteamDomainPolicy.requireAuthenticatedCdnTunnel(request.host, request.port)
                     val mode = requireNotNull(steamCdnTunnelMode(request.port))
@@ -256,55 +260,105 @@ internal class SteamLoopbackTlsBridge
                     val requestHead = readHttpRequestHead(securedClient)
                     val requestHeadText = String(requestHead, StandardCharsets.ISO_8859_1)
                     val fastFailoverRequest = usesFastSteamWebFailover(host, requestHeadText)
-                    val route =
-                        kotlinx.coroutines.runBlocking {
-                            accessManager.acceleratedWebRoute(
-                                host,
-                                request.port,
-                                reuseCachedTargets = fastFailoverRequest,
-                            )
-                        }
+                    var route =
+                        runCatching {
+                            kotlinx.coroutines.runBlocking {
+                                accessManager.acceleratedWebRoute(
+                                    host,
+                                    request.port,
+                                    reuseCachedTargets = fastFailoverRequest,
+                                )
+                            }
+                        }.recoverCatching {
+                            // The resolver may answer empty for every authority at this instant
+                            // (transient pollution gap); one fresh resolution may still carry targets.
+                            kotlinx.coroutines.runBlocking {
+                                accessManager.acceleratedWebRoute(host, request.port, reuseCachedTargets = false)
+                            }
+                        }.getOrThrow()
                     selectedWebRoute = route
-                    val eligibleTargets = steamWebTargetsForRequest(host, requestHeadText, route.targets)
-                    if (eligibleTargets.isEmpty()) throw IOException("No eligible Steam Web authority target")
+                    var eligibleTargets = steamWebTargetsForRequest(host, requestHeadText, route.targets)
+                    if (eligibleTargets.isEmpty()) {
+                        // Bounded self-rescue: an empty selection at this instant (a transient
+                        // resolution gap) must not silently close the client without any response;
+                        // one fresh resolution may still carry eligible targets. Still fail closed
+                        // when nothing is eligible afterwards.
+                        val retryRoute =
+                            kotlinx.coroutines.runBlocking {
+                                accessManager.acceleratedWebRoute(host, request.port, reuseCachedTargets = false)
+                            }
+                        val retryTargets = steamWebTargetsForRequest(host, requestHeadText, retryRoute.targets)
+                        if (retryTargets.isEmpty()) throw IOException("No eligible Steam Web authority target")
+                        Log.w(LOG_TAG, "SDK bridge plane=web empty-target self-rescue targets=${retryTargets.size}")
+                        route = retryRoute
+                        selectedWebRoute = retryRoute
+                        eligibleTargets = retryTargets
+                    }
                     Log.i(
                         LOG_TAG,
                         "SDK bridge plane=web mode=authority_separated aliases=${eligibleTargets.count { it.rule.tlsAuthority != host }}",
                     )
-                    val upstream =
-                        noSniTlsDialer.connectWebAuthorities(eligibleTargets, request.port) { target, error ->
-                            accessManager.recordWebFailure(route, target, error)
+                    if (eligibleTargets.none { it.rule.tlsAuthority != host }) {
+                        val headLines = requestHeadText.removeSuffix("\r\n\r\n").split("\r\n")
+                        Log.w(LOG_TAG, "DIAG no-alias line0=<${headLines.firstOrNull()}> headers=<${headLines.drop(1).joinToString("|") { it.substringBefore(':', "?") }}>")
+                    }
+                    var activeRoute = route
+                    var upstream =
+                        runCatching {
+                            noSniTlsDialer.connectWebAuthorities(eligibleTargets, request.port) { target, error ->
+                                accessManager.recordWebFailure(activeRoute, target, error)
+                            }
                         }
-                    val target = requireNotNull(upstream.webTarget)
+                    if (upstream.isFailure) {
+                        // Bounded self-rescue: one fresh resolution and one more race before giving up,
+                        // so an intermittent block does not end in a silent failure.
+                        val freshRoute =
+                            kotlinx.coroutines.runBlocking {
+                                accessManager.acceleratedWebRoute(host, request.port, reuseCachedTargets = false)
+                            }
+                        val freshTargets = steamWebTargetsForRequest(host, requestHeadText, freshRoute.targets)
+                        upstream =
+                            runCatching {
+                                noSniTlsDialer.connectWebAuthorities(freshTargets, request.port) { target, error ->
+                                    accessManager.recordWebFailure(freshRoute, target, error)
+                                }
+                            }
+                        if (upstream.isSuccess) {
+                            activeRoute = freshRoute
+                        }
+                    }
+                    val webUpstream = upstream.getOrThrow()
+                    val target = requireNotNull(webUpstream.webTarget)
                     Log.i(
                         LOG_TAG,
                         "SDK bridge plane=web selected_tls_authority=${target.rule.tlsAuthority} " +
                             "http_authority=${target.rule.httpAuthority} address=${target.address.hostAddress.orEmpty()}",
                     )
-                    upstreamSocket = upstream.socket
-                    if (!accessManager.commitWebRoute(route) {}) {
+                    upstreamSocket = webUpstream.socket
+                    if (!accessManager.commitWebRoute(activeRoute) {}) {
                         throw IOException("Steam Web route changed during upstream connection")
                     }
-                    upstream.socket.getOutputStream().apply {
+                    accessManager.onWebPlaneSuccess(host)
+                    webUpstream.socket.getOutputStream().apply {
                         write(requestHead)
                         flush()
                     }
                     securedClient.soTimeout = 0
                     tunnelEstablished = true
                     val responseStatus = SteamResponseStatusObserver {
-                        upstream.socket.soTimeout = 0
-                        accessManager.recordWebResponse(route, target, upstream.elapsedMs)
+                        webUpstream.socket.soTimeout = 0
+                        accessManager.recordWebResponse(activeRoute, target, webUpstream.elapsedMs)
                     }
-                    upstream.socket.soTimeout = steamWebFirstResponseTimeoutMillis(host, requestHeadText)
+                    webUpstream.socket.soTimeout = steamWebFirstResponseTimeoutMillis(host, requestHeadText)
                     relay(
                         securedClient,
-                        upstream.socket,
+                        webUpstream.socket,
                         onUpstreamBytes = responseStatus::accept,
                         onUpstreamEof = {
                             if (responseStatus.receivedResponse) null else IOException("EOF before HTTP response")
                         },
                         onUpstreamReadFailure = { error ->
-                            accessManager.recordWebFailure(route, target, error, phase = "response")
+                            accessManager.recordWebFailure(activeRoute, target, error, phase = "response")
                         },
                     )
                     return
@@ -406,6 +460,9 @@ internal class SteamLoopbackTlsBridge
                     selectedRoute?.let(accessManager::isRouteCurrent) != false &&
                         selectedWebRoute?.let(accessManager::isRouteCurrent) != false
                 if (!tunnelEstablished && routeIsCurrent) runCatching { accessManager.recordBridgeFailure(error) }
+                if (!tunnelEstablished) {
+                    failureHost?.let { host -> runCatching { accessManager.onWebPlaneFailure(host, failurePort) } }
+                }
                 if (securedClientSocket == null && !clientSocket.isClosed) {
                     runCatching {
                         writeResponse(

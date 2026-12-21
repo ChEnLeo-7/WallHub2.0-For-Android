@@ -97,6 +97,7 @@ internal class SteamContentSdkWorkshopRepository
     ) : SteamUnifiedWorkshopRepository,
         AccountWorkshopRepository,
         SteamPlaytimeRepository {
+
         /** Public and account operations share this one native SDK lane and recovery authority. */
         private val gateway = SteamWorkshopSdkGateway(engine, authenticatedSessions)
         private val anonymousGateway = SteamWorkshopSdkGateway(anonymousEngine)
@@ -173,7 +174,8 @@ internal class SteamContentSdkWorkshopRepository
                         normalized.sort != WorkshopSort.FRIENDS_CREATED
                 if (cacheable) cache.publicPages.getFresh(normalized)?.let { return@withContext it }
                 val readEpoch = cache.publicEpoch.get()
-                val loaded = runCatchingUnavailable {
+                val loaded =
+                try {
                     val creatorId = normalized.creatorId?.toLongOrNull()?.takeIf { it > 0L }
                     sdkBrowseRead(
                         access = workshopSessionAccessForBrowse(normalized.sort, normalized.creatorId),
@@ -240,7 +242,19 @@ internal class SteamContentSdkWorkshopRepository
                             }
                         page.use { readWorkshopPage(it, normalized.page, filter = normalized) }
                     }
+                } catch (error: CancellationException) {
+                throw error
+            } catch (error: IllegalStateException) {
+                // Only the author-attribution contract violation is re-typed (for the author-scoped
+                // read that can fall back); login/schema/other failures keep the null-unavailable
+                // contract, and cancellation always propagates.
+                val readCreatorId = normalized.creatorId?.toLongOrNull()?.takeIf { it > 0L }
+                if (readCreatorId != null && isProviderAuthorMismatch(error)) {
+                    throw AuthorAttributionViolationException(readCreatorId)
                 }
+                Log.w(TAG, "workshop read unavailable: ${error.message}")
+                null
+            }
                 if (!cacheable) {
                     loaded
                 } else if (loaded != null) {

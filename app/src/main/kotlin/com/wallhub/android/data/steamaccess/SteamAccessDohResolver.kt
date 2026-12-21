@@ -15,6 +15,8 @@ import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.util.Base64
 import java.util.concurrent.Callable
 import java.util.concurrent.ConcurrentHashMap
@@ -29,21 +31,28 @@ internal const val DOH_PRODUCTION_INITIAL_ENDPOINTS = 2
 internal const val DOH_PRODUCTION_EXPANSION_ENDPOINTS = 2
 internal const val DOH_PRODUCTION_MAX_ENDPOINTS = 6
 
-/** The explicit "check routes again" benchmark is bounded as well: endpoints, concurrency, and time. */
-internal const val DOH_BENCHMARK_MAX_ENDPOINTS = 8
+/** The explicit "check routes again" benchmark is bounded as well: concurrency, per-endpoint and total time. */
 internal const val DOH_BENCHMARK_CONCURRENCY = 4
-internal const val DOH_BENCHMARK_ENDPOINT_TIMEOUT_MS = 4_000L
-internal const val DOH_BENCHMARK_TOTAL_BUDGET_MS = 20_000L
+internal const val DOH_BENCHMARK_ENDPOINT_TIMEOUT_MS = 5_000L
+internal const val DOH_BENCHMARK_TOTAL_BUDGET_MS = 30_000L
+
+/** Enough usable endpoints exist that probing the rest of the catalog cannot change the selection. */
+internal const val DOH_BENCHMARK_EARLY_STOP_USABLE = 4
+
+/** Usability sampling: one TCP connect per benchmarked endpoint, short budget. */
+internal const val DOH_USABILITY_PROBE_PORT = 443
+internal const val DOH_USABILITY_PROBE_TIMEOUT_MS = 1_500
 
 /**
- * Splits the benchmark's ranked endpoints into batches.
+ * Splits the benchmark's endpoints into batches of [DOH_BENCHMARK_CONCURRENCY].
  *
- * The benchmark runs only from an explicit user action, but it still must not open thirty TLS sessions
- * at once: at most [DOH_BENCHMARK_MAX_ENDPOINTS] endpoints are tried, [DOH_BENCHMARK_CONCURRENCY] at a
- * time, and the caller stops batching when the total budget is spent.
+ * The benchmark runs only from an explicit user action or a feedback-triggered re-race, but it still must
+ * not open every TLS session at once: batches are serial, the caller stops when the total budget is spent
+ * or [DOH_BENCHMARK_EARLY_STOP_USABLE] endpoints proved usable, and every enabled endpoint is covered
+ * across the batches rather than truncated to a fixed window.
  */
-internal fun steamDohBenchmarkBatches(endpoints: List<String>): List<List<String>> =
-    endpoints.distinct().take(DOH_BENCHMARK_MAX_ENDPOINTS).chunked(DOH_BENCHMARK_CONCURRENCY)
+internal fun steamDohBenchmarkBatches(endpoints: List<SteamDohEndpoint>): List<List<SteamDohEndpoint>> =
+    endpoints.distinctBy(SteamDohEndpoint::url).chunked(DOH_BENCHMARK_CONCURRENCY)
 
 /** One request path never submits more DoH queries than this, however many endpoints are configured. */
 internal const val MAX_FOREGROUND_QUERIES = 8
@@ -76,13 +85,23 @@ internal data class SteamDohQuery(
     val recordType: Int,
 )
 
-internal data class SteamDohProbeResult(
-    val endpoint: SteamDohEndpoint,
+/**
+ * One endpoint's verdict in a benchmark run. [available] means the endpoint answered the probe at all;
+ * [usable] additionally means at least one returned address completed a TCP connect, which is the signal
+ * the selection ranks on - answering fast with unreachable addresses is not a usable line.
+ */
+internal data class SteamDohEndpointOutcome(
+    val endpoint: String,
+    val available: Boolean,
     val latencyMs: Long?,
-    val addresses: List<InetAddress>,
-) {
-    val available: Boolean get() = addresses.isNotEmpty() && latencyMs != null
-}
+    val usable: Boolean,
+)
+
+/** Production resolution answers plus the per-endpoint verdicts that produced them. */
+internal data class DohResolution(
+    val answers: Map<String, List<InetAddress>>,
+    val outcomes: List<SteamDohEndpointOutcome>,
+)
 
 private fun foregroundResolutionComplete(
     hostnames: List<String>,
@@ -106,94 +125,151 @@ internal class SteamAccessDohResolver(
         hostnames: List<String>,
         endpoints: List<String>,
         includeIpv6: Boolean,
-    ): List<InetAddress> {
+    ): List<InetAddress> = resolveWithOutcomes(hostnames, endpoints, includeIpv6).answers.values.flatten()
+
+    /**
+     * The production path with per-endpoint attribution: every stage's queries report which endpoint
+     * answered and with what, so the caller can fold production outcomes back into endpoint scores.
+     */
+    fun resolveWithOutcomes(
+        hostnames: List<String>,
+        endpoints: List<String>,
+        includeIpv6: Boolean,
+    ): DohResolution {
         // Production resolution never fans out across the whole catalog: it starts with a couple of
         // already-ranked endpoints and only widens after every one of them failed.
         val collected = linkedMapOf<String, MutableList<InetAddress>>()
+        val outcomes = mutableListOf<SteamDohEndpointOutcome>()
         for (stage in steamDohStages(endpoints)) {
-            resolveByHostname(hostnames, stage, includeIpv6).forEach { (hostname, addresses) ->
+            val (stageAnswers, stageOutcomes) = resolveByHostnameWithOutcomes(hostnames, stage, includeIpv6)
+            stageAnswers.forEach { (hostname, addresses) ->
                 collected.getOrPut(hostname) { mutableListOf() }.addAll(addresses)
             }
+            outcomes += stageOutcomes
             if (foregroundResolutionComplete(hostnames, collected)) break
         }
-        return collected.values
-            .flatten()
-            .distinctBy(InetAddress::getHostAddress)
+        return DohResolution(collected, outcomes)
     }
 
     fun resolveByHostname(
         hostnames: List<String>,
         endpoints: List<String>,
         includeIpv6: Boolean,
-    ): Map<String, List<InetAddress>> {
+    ): Map<String, List<InetAddress>> = resolveByHostnameWithOutcomes(hostnames, endpoints, includeIpv6).first
+
+    /**
+     * The same race, but each completed query reports its endpoint's verdict so production outcomes can
+     * be folded back into per-endpoint scores. In production a query that yields addresses counts as a
+     * usable contribution; a query that yields none counts as an empty one.
+     */
+    fun resolveByHostnameWithOutcomes(
+        hostnames: List<String>,
+        endpoints: List<String>,
+        includeIpv6: Boolean,
+    ): Pair<Map<String, List<InetAddress>>, List<SteamDohEndpointOutcome>> {
         val queries = queryPlan(hostnames, endpoints, includeIpv6)
-        if (queries.isEmpty()) return emptyMap()
-        val completion = ExecutorCompletionService<Pair<String, List<InetAddress>>>(foregroundExecutor)
+        if (queries.isEmpty()) return emptyMap<String, List<InetAddress>>() to emptyList()
+        val completion = ExecutorCompletionService<Triple<String, List<InetAddress>, String>>(foregroundExecutor)
         val activeCalls = ConcurrentHashMap.newKeySet<Call>()
         val futures =
             queries.map { query ->
                 completion.submit {
-                    query.hostname to
+                    Triple(
+                        query.hostname,
                         resolveOne(
                             query.hostname,
                             SteamDohCatalog.endpointFor(query.endpoint),
                             query.recordType,
                             activeCalls,
-                        )
+                        ),
+                        query.endpoint,
+                    )
                 }
             }
         val answers = linkedMapOf<String, MutableList<InetAddress>>()
+        val outcomes = mutableListOf<SteamDohEndpointOutcome>()
         val deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(QUERY_BUDGET_MS)
         try {
             repeat(queries.size) {
                 val remainingNanos = deadlineNanos - System.nanoTime()
                 if (remainingNanos <= 0L) return@repeat
                 val completed = completion.poll(remainingNanos, TimeUnit.NANOSECONDS) ?: return@repeat
-                val (hostname, addresses) = runCatching { completed.get() }.getOrNull() ?: return@repeat
-                if (addresses.isNotEmpty()) {
+                val (hostname, addresses, endpointUrl) =
+                    runCatching { completed.get() }.getOrNull() ?: return@repeat
+                val contributed = addresses.isNotEmpty()
+                outcomes += SteamDohEndpointOutcome(endpointUrl, contributed, null, contributed)
+                if (contributed) {
                     answers.getOrPut(hostname) { mutableListOf() }.addAll(addresses)
                     if (foregroundResolutionComplete(hostnames, answers)) {
-                        return answers.normalizedDohAnswers()
+                        return answers.normalizedDohAnswers() to outcomes
                     }
                 }
             }
-            return answers.normalizedDohAnswers()
+            return answers.normalizedDohAnswers() to outcomes
         } finally {
             activeCalls.forEach(Call::cancel)
             futures.forEach { future -> if (!future.isDone) future.cancel(true) }
         }
     }
 
-    suspend fun benchmark(endpoints: List<SteamDohEndpoint>): List<SteamDohProbeResult> =
+    /**
+     * Bounded re-race over every enabled endpoint: batches of [DOH_BENCHMARK_CONCURRENCY], per-endpoint
+     * budget [DOH_BENCHMARK_ENDPOINT_TIMEOUT_MS], total budget [DOH_BENCHMARK_TOTAL_BUDGET_MS], early stop
+     * once [DOH_BENCHMARK_EARLY_STOP_USABLE] endpoints proved usable. Full catalog coverage replaced the
+     * old fixed eight-endpoint window that left most enabled endpoints unmeasured.
+     */
+    suspend fun benchmarkAll(endpoints: List<SteamDohEndpoint>): List<SteamDohEndpointOutcome> =
         runDohBlockingOperation {
-            val byUrl = endpoints.associateBy(SteamDohEndpoint::url)
             val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(DOH_BENCHMARK_TOTAL_BUDGET_MS)
-            val results = mutableListOf<SteamDohProbeResult>()
-            for (batch in steamDohBenchmarkBatches(endpoints.map(SteamDohEndpoint::url))) {
+            val outcomes = mutableListOf<SteamDohEndpointOutcome>()
+            for (batch in steamDohBenchmarkBatches(endpoints)) {
                 val remainingMs = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime())
                 if (remainingMs <= 0L) break
                 val tasks =
-                    batch.map { url ->
-                        val endpoint = requireNotNull(byUrl[url])
+                    batch.map { endpoint ->
                         Callable {
                             val startedAt = System.nanoTime()
-                            val addresses =
+                            // Real-target verdict: the alias probe first, the main community host as fallback,
+                            // so every line gets an explicit answer about the domains the app actually uses.
+                            var addresses =
                                 runCatching { resolveOne(BENCHMARK_HOST, endpoint, TYPE_A) }.getOrDefault(emptyList())
+                            if (addresses.isEmpty()) {
+                                addresses =
+                                    runCatching { resolveOne(BENCHMARK_MAIN_HOST, endpoint, TYPE_A) }
+                                        .getOrDefault(emptyList())
+                            }
                             val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt)
-                            SteamDohProbeResult(endpoint, elapsedMs.takeIf { addresses.isNotEmpty() }, addresses)
+                            if (addresses.isEmpty()) {
+                                SteamDohEndpointOutcome(endpoint.url, false, null, false)
+                            } else {
+                                val usable = runCatching { probeUsableAddress(addresses.first()) }.getOrDefault(false)
+                                SteamDohEndpointOutcome(endpoint.url, true, elapsedMs, usable)
+                            }
                         }
                     }
                 val batchBudget = minOf(remainingMs, DOH_BENCHMARK_ENDPOINT_TIMEOUT_MS)
-                results +=
+                outcomes +=
                     benchmarkExecutor
                         .invokeAll(tasks, batchBudget, TimeUnit.MILLISECONDS)
                         .mapIndexed { index, future ->
                             runCatching { future.get() }.getOrNull()
-                                ?: SteamDohProbeResult(requireNotNull(byUrl[batch[index]]), null, emptyList())
+                                ?: SteamDohEndpointOutcome(batch[index].url, false, null, false)
                         }
+                if (outcomes.count { it.usable } >= DOH_BENCHMARK_EARLY_STOP_USABLE) break
             }
-            results
+            outcomes
         }
+
+    /** A returned address only counts as usable if a TCP connect to it completes within the budget. */
+    private fun probeUsableAddress(address: InetAddress): Boolean {
+        val socket = Socket()
+        return try {
+            socket.connect(InetSocketAddress(address, DOH_USABILITY_PROBE_PORT), DOH_USABILITY_PROBE_TIMEOUT_MS)
+            true
+        } finally {
+            runCatching { socket.close() }
+        }
+    }
 
     private fun resolveOne(
         hostname: String,
@@ -303,6 +379,7 @@ internal class SteamAccessDohResolver(
         private const val TYPE_AAAA = 28
         private const val DNS_MESSAGE_MEDIA_TYPE = "application/dns-message"
         private const val BENCHMARK_HOST = "steamcommunity-a.akamaihd.net"
+        private const val BENCHMARK_MAIN_HOST = "steamcommunity.com"
         private const val QUERY_BUDGET_MS = 2_500L
         private const val MAX_RESPONSE_BYTES = 64L * 1024L
         private const val DNS_HEADER_BYTES = 12
@@ -315,7 +392,7 @@ internal class SteamAccessDohResolver(
             includeIpv6: Boolean,
         ): List<SteamDohQuery> {
             val recordTypes = if (includeIpv6) listOf(TYPE_A, TYPE_AAAA) else listOf(TYPE_A)
-            val boundedEndpoints = endpoints.take(STEAM_ACCESS_DOH_ENDPOINT_LIMIT)
+            val boundedEndpoints = endpoints
             return recordTypes
                 .flatMap { type ->
                     boundedEndpoints.flatMap { endpoint ->

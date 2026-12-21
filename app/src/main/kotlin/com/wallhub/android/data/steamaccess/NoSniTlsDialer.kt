@@ -103,7 +103,11 @@ internal class NoSniTlsDialer internal constructor(
                     SteamAccessRoutes.webUpstreams(target.rule.httpAuthority).contains(target.rule)
                 }.distinctBy(SteamWebDialTarget::healthKey)
                 .take(MAX_RACE_ADDRESSES)
-        if (boundedTargets.isEmpty()) throw IOException("No allowlisted Steam Web TLS targets")
+        if (boundedTargets.isEmpty()) {
+            val hosts = targets.joinToString(",") { it.rule.httpAuthority }.ifBlank { "<none>" }
+            android.util.Log.w("WallHubSteamAccess", "no allowlisted web targets; request hosts=$hosts")
+            throw IOException("No allowlisted Steam Web TLS targets")
+        }
         val openedSockets = ConcurrentLinkedQueue<Socket>()
         val raceExecutor =
             Executors.newFixedThreadPool(boundedTargets.size) { runnable ->
@@ -307,7 +311,7 @@ internal class NoSniTlsDialer internal constructor(
     private companion object {
         const val HTTPS_PORT = 443
         const val MAX_RACE_ADDRESSES = 4
-        const val RACE_DELAY_MS = 200L
+        const val RACE_DELAY_MS = 50L
         const val CONNECT_RACE_BUDGET_MS = 6_000L
         const val CONNECT_TIMEOUT_MS = 4_000
         const val HANDSHAKE_TIMEOUT_MS = 5_000

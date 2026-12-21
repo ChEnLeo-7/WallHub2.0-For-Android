@@ -25,7 +25,7 @@ internal class SteamAnonymousReadRetry(
     }
 }
 
-private fun mayRetryAnonymousSteamRead(request: Request, error: IOException, canceled: Boolean): Boolean {
+internal fun mayRetryAnonymousSteamRead(request: Request, error: IOException, canceled: Boolean): Boolean {
     if (canceled || request.url.scheme != "https" || request.url.port != 443) return false
     if (request.url.username.isNotEmpty() || request.url.password.isNotEmpty()) return false
     if (request.headers.names().any {
@@ -58,7 +58,10 @@ private fun mayRetryAnonymousSteamRead(request: Request, error: IOException, can
                 else -> false
             }
         "steamcommunity.com" -> request.method == "GET" && request.body == null &&
-            request.url.encodedPath in setOf("/sharedfiles/filedetails/", "/workshop/browse/") &&
+            (
+                request.url.encodedPath in setOf("/sharedfiles/filedetails/", "/workshop/browse/") ||
+                    ANONYMOUS_AUTHOR_WORKSHOP_FILES_PATH.matches(request.url.encodedPath)
+                ) &&
             request.url.queryParameterNames.all { it in ANONYMOUS_COMMUNITY_PARAMETERS }
         "images.steamusercontent.com" ->
             request.method == "GET" &&
@@ -157,7 +160,15 @@ internal fun mayUseSteamWebAlias(
             when {
                 requestLine[0] == "GET" &&
                     (path in ANONYMOUS_COMMUNITY_PATHS || ANONYMOUS_COMMUNITY_AUTHOR_PATH.matches(path)) ->
-                    queryNames.all { name -> name in ANONYMOUS_COMMUNITY_PARAMETERS }
+                    queryNames.all { name ->
+                        name in ANONYMOUS_COMMUNITY_PARAMETERS ||
+                            (ANONYMOUS_COMMUNITY_AUTHOR_PATH.matches(path) &&
+                                INDEXED_REQUIRED_TAGS_NAME.matches(name))
+                    }
+                // Public author profile GET (vanity-ownership proof): same-origin, credential-free,
+                // query-free, root profile path only. Secret/unsupported-header gates above still apply.
+                requestLine[0] == "GET" &&
+                    ANONYMOUS_AUTHOR_PROFILE_PATH.matches(path) && queryNames.isEmpty() -> true
                 requestLine[0] == "POST" && ANONYMOUS_COMMUNITY_COMMENT_PATH.matches(path) -> {
                     val contentType = headers.singleOrNull { (name, _) -> name == "content-type" }?.second.orEmpty()
                     val contentLength =
@@ -239,14 +250,34 @@ private val ALIAS_SECRET_HEADERS = setOf("authorization", "cookie", "proxy-autho
 private val ALIAS_UNSUPPORTED_REQUEST_HEADERS = setOf("expect", "transfer-encoding", "upgrade")
 private val ANONYMOUS_COMMUNITY_PATHS =
     setOf("/sharedfiles/filedetails/", "/workshop/browse", "/workshop/browse/")
-private val ANONYMOUS_COMMUNITY_AUTHOR_PATH = Regex("^/profiles/[0-9]+/myworkshopfiles$")
+// The app's own author reads state the page as `myworkshopfiles/?...`; both the slashed and the
+// unslashed shape are the same public read and must keep alias eligibility (device evidence 0.9.79:
+// the slashed shape was rejected, the alias targets dropped, and only poisoned original-host
+// answers were raced). Steam also 301s the numeric profile URL to the author's custom vanity URL
+// (`/id/<vanity>/myworkshopfiles`); that redirect carries the same public read and must keep alias
+// eligibility too (device evidence: the vanity redirect lost eligibility and burned the race budget).
+private val ANONYMOUS_COMMUNITY_AUTHOR_PATH = Regex("^/(?:profiles/[0-9]+|id/[^/]+)/myworkshopfiles/?$")
 private val ANONYMOUS_COMMUNITY_AUTHOR_TARGET =
-    Regex("^GET /profiles/[0-9]+/myworkshopfiles(?:\\?[^ ]*)?$")
+    Regex("^GET /(?:profiles/[0-9]+|id/[^/]+)/myworkshopfiles/?(\\?[^ ]*)?$")
+// The author-works vanity redirect normalizes requiredtags[] into the indexed requiredtags[0] form
+// (device evidence 0.9.79). It is the same public rating filter, so the indexed shape is treated as
+// equivalent to requiredtags[] for the author public GET only; no other indexed parameter is widened.
+private val INDEXED_REQUIRED_TAGS_NAME = Regex("^requiredtags\\[[0-9]+]$")
+// Public author profile GET for vanity-ownership proof: official community same-origin, credential-free
+// and query-free, root profile path only — no arbitrary profile subpaths. The secret-header and
+// unsupported-header gates above still apply, so a profile request carrying credentials is not eligible.
+private val ANONYMOUS_AUTHOR_PROFILE_PATH = Regex("^/id/[^/]+/?$")
+// Author workshop-files target (numeric and vanity forms): the same public anonymous read the alias
+// gate accepts, so a poisoned-lane EOF on the author page can re-race once instead of surfacing.
+private val ANONYMOUS_AUTHOR_WORKSHOP_FILES_PATH = Regex("^/(?:profiles/[0-9]+|id/[^/]+)/myworkshopfiles/?$")
 private val ANONYMOUS_COMMUNITY_COMMENT_PATH =
     Regex("^/comment/PublishedFile_Public/render/[0-9]+/(?:[0-9]+|-1)/$")
 private val WORKSHOP_IMAGE_PATH = Regex("^/ugc/[0-9]+/[0-9A-Fa-f]+/$")
 
+// browsefilter is the favorites-view selector of the author workshop-files target; the public
+// favorites read (device evidence 0.9.80) stays inside the approved anonymous parameter closure.
 private val ANONYMOUS_COMMUNITY_PARAMETERS = setOf(
-    "id", "appid", "searchtext", "browsesort", "section", "actualsort", "p", "numperpage", "num_per_page",
-    "days", "requiredtags[]", "excludedtags[]", "l", "insideModal", "childpublishedfileid",
+    "id", "appid", "searchtext", "browsesort", "section", "actualsort", "sortmethod", "p", "numperpage",
+    "num_per_page", "days", "requiredtags[]", "excludedtags[]", "browsefilter", "l", "insideModal",
+    "childpublishedfileid",
 )

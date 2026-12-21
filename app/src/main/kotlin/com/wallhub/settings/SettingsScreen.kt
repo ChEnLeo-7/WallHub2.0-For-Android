@@ -88,6 +88,7 @@ fun SettingsScreen(
     openSteamSignIn: Boolean = false,
     onBack: () -> Unit,
     onAction: (SettingsAction) -> Unit,
+    onBenchmarkDoh: suspend () -> Unit,
 ) {
     val onThemePreferenceChange: (ThemePreference) -> Unit = { onAction(SettingsAction.ThemeChanged(it)) }
     val onVisualStyleChange: (VisualStyle) -> Unit = { onAction(SettingsAction.VisualStyleChanged(it)) }
@@ -135,6 +136,9 @@ fun SettingsScreen(
     }
     val onHomeBottomBarAutoHideChange: (Boolean) -> Unit = {
         onAction(SettingsAction.HomeBottomBarAutoHideChanged(it))
+    }
+    val onInteractionHapticsChange: (Boolean) -> Unit = {
+        onAction(SettingsAction.InteractionHapticsChanged(it))
     }
     val onDownloadPreferencesChange: (Int, Int, String, Int) -> Unit =
         { maxConcurrentDownloads, chunkDownloadConcurrency, proxyUrl, mediaCacheLimitMb ->
@@ -354,6 +358,7 @@ fun SettingsScreen(
                     onHomeFiltersRememberedChange = onHomeFiltersRememberedChange,
                     onHomeTopInfoChange = onHomeTopInfoChange,
                     onHomeBottomBarAutoHideChange = onHomeBottomBarAutoHideChange,
+                    onInteractionHapticsChange = onInteractionHapticsChange,
                 )
             }
 
@@ -405,6 +410,7 @@ fun SettingsScreen(
                                 onExportDiagnostics = onExportDiagnostics,
                                 onOnlineChunkPlaybackEnabledChange = onOnlineChunkPlaybackEnabledChange,
                                 onRequestNotifications = onRequestNotifications,
+                                onBenchmarkDoh = onBenchmarkDoh,
                             )
                 }
             }
@@ -453,6 +459,7 @@ private fun SettingsCategoryContent(
     onExportDiagnostics: () -> Unit,
     onOnlineChunkPlaybackEnabledChange: (Boolean) -> Unit,
     onRequestNotifications: () -> Unit,
+    onBenchmarkDoh: suspend () -> Unit,
 ) {
     val openSteamApiKeyPageFailure = stringResource(R.string.settings_error_open_steam_api_key_page)
     when (category) {
@@ -478,27 +485,31 @@ private fun SettingsCategoryContent(
                 onDownloadPreferencesChange = onDownloadPreferencesChange,
                 onMpkgConversionPresetChange = onMpkgConversionPresetChange,
                 onDownloadProxyEnabledChange = onDownloadProxyEnabledChange,
-                onOnlineChunkPlaybackEnabledChange = onOnlineChunkPlaybackEnabledChange,
-                onOnlineStreamCacheLimitChange = onOnlineStreamCacheLimitChange,
-                onClearOnlineStreamCache = onClearOnlineStreamCache,
                 workshopSourceCacheState = workshopSourceCacheState,
                 onWorkshopSourceCacheEnabledChange = onWorkshopSourceCacheEnabledChange,
                 onWorkshopSourceCacheBudgetChange = onWorkshopSourceCacheBudgetChange,
                 onClearWorkshopSourceCache = onClearWorkshopSourceCache,
             )
 
+        SettingsCategory.EXPERIMENTAL ->
+            ExperimentalSettingsContent(
+                preferences = preferences,
+                steamAccessState = steamAccessState,
+                onSteamAccessEnabledChange = onSteamAccessEnabledChange,
+                onSteamAccessDohEndpointsChange = onSteamAccessDohEndpointsChange,
+                onRefreshSteamAccess = onRefreshSteamAccess,
+                onBenchmarkDoh = onBenchmarkDoh,
+                onOnlineChunkPlaybackEnabledChange = onOnlineChunkPlaybackEnabledChange,
+                onOnlineStreamCacheLimitChange = onOnlineStreamCacheLimitChange,
+                onClearOnlineStreamCache = onClearOnlineStreamCache,
+            )
+
         SettingsCategory.STEAM ->
             SteamSettingsContent(
                 session = session,
-                steamAccessEnabled = preferences.steamAccessEnabled,
                 steamAccessState = steamAccessState,
-                steamAccessDohEndpoints = preferences.steamAccessDohEndpoints,
-                steamAccessDisabledDohEndpoints = preferences.steamAccessDisabledDohEndpoints,
                 steamWorkshopDataSource = preferences.steamWorkshopDataSource,
-                onSteamAccessEnabledChange = onSteamAccessEnabledChange,
-                onSteamAccessDohEndpointsChange = onSteamAccessDohEndpointsChange,
                 onSteamWorkshopDataSourceChange = onSteamWorkshopDataSourceChange,
-                onRefreshSteamAccess = onRefreshSteamAccess,
                 savedApiKey = preferences.steamApiKey,
                 apiKey = steamApiKey,
                 onApiKeyChanged = onSteamApiKeyChanged,

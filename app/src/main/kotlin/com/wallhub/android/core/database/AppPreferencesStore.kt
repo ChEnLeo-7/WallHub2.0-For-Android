@@ -172,6 +172,12 @@ class AppPreferencesStore internal constructor(
         }
     }
 
+    suspend fun setInteractionHapticsEnabled(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[Keys.interactionHapticsEnabled] = enabled
+        }
+    }
+
     suspend fun setDiscoverResultsColumns(columns: Int) {
         dataStore.edit { preferences ->
             preferences[Keys.discoverResultsColumns] = columns.coerceIn(1, 2)
@@ -270,6 +276,14 @@ class AppPreferencesStore internal constructor(
         }
     }
 
+    suspend fun setSteamAccessDohEndpointScores(scores: String) {
+        dataStore.edit { preferences -> preferences[Keys.steamAccessDohEndpointScores] = scores }
+    }
+
+    suspend fun setSteamDohCatalogVersion(version: Int) {
+        dataStore.edit { preferences -> preferences[Keys.steamDohCatalogVersion] = version }
+    }
+
     suspend fun setSteamAccessHosts(hosts: String) {
         dataStore.edit { preferences ->
             preferences[Keys.steamAccessHosts] = hosts.trim().take(1_048_576)
@@ -357,7 +371,10 @@ class AppPreferencesStore internal constructor(
                 ?.let { value -> runCatching { ThemePreference.valueOf(value) }.getOrNull() }
                 ?: ThemePreference.SYSTEM
         val steamAccessDohEndpoints =
-            preferences[Keys.steamAccessDohEndpoints]
+            if ((preferences[Keys.steamDohCatalogVersion] ?: 0) < 1) {
+                DEFAULT_STEAM_ACCESS_DOH_ENDPOINTS
+            } else
+                preferences[Keys.steamAccessDohEndpoints]
                 ?.lineSequence()
                 ?.toList()
                 ?.let(::normalizeSteamAccessDohEndpoints)
@@ -404,6 +421,7 @@ class AppPreferencesStore internal constructor(
             homeSearchFab = preferences[Keys.homeSearchFab] ?: true,
             showHomeTopInfo = preferences[Keys.showHomeTopInfo] ?: false,
             homeBottomBarAutoHide = preferences[Keys.homeBottomBarAutoHide] ?: false,
+            interactionHapticsEnabled = preferences[Keys.interactionHapticsEnabled] ?: true,
             homeFiltersRemembered = preferences[Keys.homeFiltersRemembered] ?: false,
             homeFiltersSnapshot = preferences[Keys.homeFiltersSnapshot].orEmpty(),
             discoverResultsColumns = (preferences[Keys.discoverResultsColumns] ?: 2).coerceIn(1, 2),
@@ -438,6 +456,8 @@ class AppPreferencesStore internal constructor(
             steamAccessMode = preferences.enumValue(Keys.steamAccessMode, SteamAccessMode.SMART_DOH),
             steamAccessDohEndpoints = steamAccessDohEndpoints,
             steamAccessDisabledDohEndpoints = disabledSteamAccessDohEndpoints,
+            steamAccessDohEndpointScores = preferences[Keys.steamAccessDohEndpointScores].orEmpty(),
+            steamDohCatalogVersion = preferences[Keys.steamDohCatalogVersion] ?: 0,
             steamAccessHosts = preferences[Keys.steamAccessHosts].orEmpty(),
             mediaCacheLimitMb = (preferences[Keys.mediaCacheLimitMb] ?: DEFAULT_STREAM_CACHE_MB)
                 .normalizedStreamCacheLimitMb(),
@@ -481,6 +501,7 @@ class AppPreferencesStore internal constructor(
         val homeSearchFab = booleanPreferencesKey("home_search_fab")
         val showHomeTopInfo = booleanPreferencesKey("show_home_top_info")
         val homeBottomBarAutoHide = booleanPreferencesKey("home_bottom_bar_auto_hide")
+        val interactionHapticsEnabled = booleanPreferencesKey("interaction_haptics_enabled")
         val homeFiltersRemembered = booleanPreferencesKey("home_filters_remembered")
         val homeFiltersSnapshot = stringPreferencesKey("home_filters_snapshot")
         val discoverResultsColumns = intPreferencesKey("discover_results_columns")
@@ -499,6 +520,8 @@ class AppPreferencesStore internal constructor(
         val steamAccessMode = stringPreferencesKey("steam_access_mode")
         val steamAccessDohEndpoints = stringPreferencesKey("steam_access_doh_endpoints")
         val steamAccessDisabledDohEndpoints = stringPreferencesKey("steam_access_disabled_doh_endpoints")
+        val steamAccessDohEndpointScores = stringPreferencesKey("steam_access_doh_endpoint_scores")
+        val steamDohCatalogVersion = intPreferencesKey("steam_doh_catalog_version")
         val steamAccessHosts = stringPreferencesKey("steam_access_hosts")
         val mediaCacheLimitMb = intPreferencesKey("media_cache_limit_mb")
         val steamApiKey = stringPreferencesKey("steam_api_key")

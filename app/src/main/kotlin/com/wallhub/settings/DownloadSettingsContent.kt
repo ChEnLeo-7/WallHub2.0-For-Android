@@ -47,7 +47,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.PlayArrow
+
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Tune
 
@@ -61,9 +61,6 @@ internal fun DownloadSettingsContent(
     onDownloadPreferencesChange: (Int, Int, String, Int) -> Unit,
     onMpkgConversionPresetChange: (MpkgConversionPreset) -> Unit,
     onDownloadProxyEnabledChange: (Boolean) -> Unit,
-    onOnlineChunkPlaybackEnabledChange: (Boolean) -> Unit,
-    onOnlineStreamCacheLimitChange: (Int) -> Unit,
-    onClearOnlineStreamCache: () -> Unit,
     workshopSourceCacheState: WorkshopSourceCacheUiState,
     onWorkshopSourceCacheEnabledChange: (Boolean) -> Unit,
     onWorkshopSourceCacheBudgetChange: (Int) -> Unit,
@@ -195,44 +192,21 @@ internal fun DownloadSettingsContent(
         }
     }
 
-    SettingsSection(title = stringResource(R.string.settings_online_playback_title)) {
-        item {
-            SwitchPreferenceRow(
-                title = stringResource(R.string.settings_steamkit_chunk_streaming),
-                summary = stringResource(R.string.settings_steamkit_chunk_streaming_description),
-                checked = preferences.onlineChunkPlaybackEnabled,
-                iconContent = { SettingsPreferenceIcon(Icons.Outlined.PlayArrow) },
-                onCheckedChange = onOnlineChunkPlaybackEnabledChange,
-            )
-        }
-        item {
-            SteamStreamCacheSetting(
-                cacheLimitMb = preferences.mediaCacheLimitMb,
-                onCacheLimitChange = onOnlineStreamCacheLimitChange,
-            )
-        }
-        item {
-            SettingsActionPreference(
-                title = stringResource(R.string.settings_clear_streaming_cache),
-                icon = Icons.Outlined.DeleteSweep,
-                onClick = onClearOnlineStreamCache,
-            )
-        }
-    }
-
     SettingsSection(
         title = stringResource(R.string.settings_network_proxy_title),
         footer = {
             if (preferences.downloadProxyRequiresConfirmation) {
                 SettingsFooter {
-                    Text(
-                        text = stringResource(R.string.settings_legacy_proxy_confirmation_title),
-                        style = MaterialTheme.typography.titleSmall,
-                    )
-                    Text(
-                        text = stringResource(R.string.settings_legacy_proxy_confirmation_description),
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
+                    Column {
+                        Text(
+                            text = stringResource(R.string.settings_legacy_proxy_confirmation_title),
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        Text(
+                            text = stringResource(R.string.settings_legacy_proxy_confirmation_description),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
                 }
             }
         },
@@ -252,7 +226,7 @@ internal fun DownloadSettingsContent(
                 iconContent = { SettingsPreferenceIcon(Icons.Outlined.Tune) },
             )
         }
-        item {
+        item(visible = preferences.downloadProxyEnabled || !isSupportedDownloadProxyUrl(proxyUrl)) {
             CustomPreferenceRow {
                 Column(
                     modifier = Modifier.weight(1f).padding(vertical = WallHubSpacing.sm),
@@ -337,14 +311,16 @@ private fun WorkshopSourceCacheSettings(
         }
     }
     SettingsFooter {
-        Text(
-            text = stringResource(R.string.settings_source_cache_effective_limit_title),
-            style = MaterialTheme.typography.titleSmall,
-        )
-        Text(
-            text = stringResource(R.string.settings_source_cache_effective_limit_description),
-            style = MaterialTheme.typography.bodyMedium,
-        )
+        Column {
+            Text(
+                text = stringResource(R.string.settings_source_cache_effective_limit_title),
+                style = MaterialTheme.typography.titleSmall,
+            )
+            Text(
+                text = stringResource(R.string.settings_source_cache_effective_limit_description),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
     }
 
     if (showCustomDialog) {

@@ -1,6 +1,33 @@
 package com.wallhub.android.data.steamaccess
 
+import java.net.Inet4Address
+import java.net.Inet6Address
 import java.net.InetAddress
+
+/**
+ * Ranges poisoning commonly substitutes for blocked domains. They are never Steam CDN edges, so dialing
+ * them wastes the connect budget and guarantees the failure; reject them before candidates are built.
+ */
+internal fun isPollutedCdnAddress(address: InetAddress): Boolean {
+    if (address is Inet6Address) {
+        // Meta/Facebook IPv6 substitution (device evidence 0.9.79: the dialer burned its whole
+        // budget on 2a03:2880:...:face:b00c:...). Steam edges never sit in Meta space.
+        val bytes = address.address.map { byte -> byte.toInt() and 0xff }
+        return bytes[0] == 0x2a && bytes[1] == 0x03 && bytes[2] == 0x28 && bytes[3] == 0x80
+    }
+    if (address !is Inet4Address) return false
+    val bytes = address.address.map { byte -> byte.toInt() and 0xff }
+    return when {
+        bytes[0] == 31 && bytes[1] == 13 -> true
+        bytes[0] == 66 && bytes[1] == 220 && bytes[2] in 144..175 -> true
+        bytes[0] == 69 && bytes[1] == 63 && bytes[2] in 176..191 -> true
+        bytes[0] == 173 && bytes[1] == 252 && bytes[2] in 64..127 -> true
+        bytes[0] == 179 && bytes[1] == 60 -> true
+        bytes[0] == 185 && bytes[1] == 60 && bytes[2] in 216..219 -> true
+        bytes[0] == 157 && bytes[1] in 240..255 -> true
+        else -> false
+    }
+}
 
 internal data class SteamWebUpstreamRule(
     val resolveAuthority: String,
@@ -72,7 +99,15 @@ internal object SteamAccessRoutes {
 
     fun webUpstreams(hostname: String): List<SteamWebUpstreamRule> {
         val host = hostname.lowercase().trimEnd('.')
-        val aliases = compatibleWebUpstreams[host] ?: return emptyList()
+        val aliases =
+            compatibleWebUpstreams[host]
+                ?: when {
+                    host == "steamcommunity.com" || host.endsWith(".steamcommunity.com") ->
+                        listOf(VERIFIED_WEB_UPSTREAM)
+                    host.endsWith(".steamstatic.com") || host == "steamstatic.com" ->
+                        listOf("steamuserimages-a.akamaihd.net")
+                    else -> return emptyList()
+                }
         return buildList {
             add(SteamWebUpstreamRule(host, host, host))
             aliases.forEach { authority -> add(SteamWebUpstreamRule(authority, authority, host)) }

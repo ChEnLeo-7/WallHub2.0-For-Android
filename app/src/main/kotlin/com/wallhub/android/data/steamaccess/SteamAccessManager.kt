@@ -8,6 +8,7 @@ import android.net.NetworkCapabilities
 import android.os.SystemClock
 import com.wallhub.android.R
 import com.wallhub.android.core.model.AppPreferences
+import com.wallhub.android.core.model.DEFAULT_STEAM_ACCESS_DOH_ENDPOINTS
 import com.wallhub.android.core.model.DiagnosticEvent
 import com.wallhub.android.core.model.DiagnosticLevel
 import com.wallhub.android.core.model.DiagnosticRepository
@@ -50,13 +51,21 @@ import java.net.NoRouteToHostException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.security.cert.CertificateException
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import org.json.JSONArray
+import org.json.JSONObject
 import javax.inject.Inject
 import javax.inject.Singleton
 import javax.net.ssl.SSLException
 
 private const val DOH_BENCHMARK_RETRY_MS = 60_000L
+
+/** Feedback loop: consecutive empty resolutions within a window trigger one bounded re-race. */
+private const val DOH_EMPTY_STREAK_THRESHOLD = 2
+private const val DOH_EMPTY_STREAK_WINDOW_MS = 300_000L
+private const val DOH_RE_RACE_COOLDOWN_MS = 60_000L
 private const val ENHANCED_VERIFY_TIMEOUT_MS = 6_000L
 private const val STEAM_VERIFY_HOST = "api.steampowered.com"
 
@@ -119,7 +128,7 @@ class SteamAccessManager
     @Inject
     internal constructor(
         @ApplicationContext private val context: Context,
-        settingsRepository: SettingsRepository,
+        private val settingsRepository: SettingsRepository,
         private val diagnostics: DiagnosticRepository,
         private val environmentProbe: SteamNetworkEnvironmentProbe,
         private val systemProxyResolver: SteamSystemProxyResolver,
@@ -174,6 +183,18 @@ class SteamAccessManager
 
         @Volatile
         private var selectedDohEndpoints: List<String> = emptyList()
+
+        /** Per-fingerprint endpoint memory: accumulated scores and the selected list, seeded from storage. */
+        private val dohScoreMemory = ConcurrentHashMap<String, MutableMap<String, DohEndpointScore>>()
+        private val dohSelectedMemory = ConcurrentHashMap<String, List<String>>()
+        private val emptyStreaks = ConcurrentHashMap<String, Pair<Long, Int>>()
+        private var dohCatalogResetDone = false
+
+        @Volatile
+        private var dohMemorySeeded = false
+
+        @Volatile
+        private var dohReRaceCooldownUntilMs = 0L
         override val state: StateFlow<SteamAccessState> = mutableState.asStateFlow()
 
         @Volatile
@@ -230,6 +251,7 @@ class SteamAccessManager
         private var lastWarningTriggeredProbeAtElapsedMs = 0L
 
         init {
+            scope.launch { runCatching { warmUpDohRoutes() } }
             connectivityManager.registerDefaultNetworkCallback(
                 object : ConnectivityManager.NetworkCallback() {
                     override fun onAvailable(network: Network) = networkChanged(network)
@@ -253,6 +275,16 @@ class SteamAccessManager
             )
             scope.launch {
                 settingsRepository.preferences.collectLatest { next ->
+                    if (next.steamDohCatalogVersion < 1 && !dohCatalogResetDone) {
+                        dohCatalogResetDone = true
+                        scope.launch {
+                            settingsRepository.setSteamAccessDohEndpoints(
+                                DEFAULT_STEAM_ACCESS_DOH_ENDPOINTS,
+                                emptySet(),
+                            )
+                            settingsRepository.setSteamDohCatalogVersion(1)
+                        }
+                    }
                     var shouldClassify = false
                     var changed = false
                     synchronized(this@SteamAccessManager) {
@@ -465,6 +497,13 @@ class SteamAccessManager
             }
         }
 
+        /** User-triggered re-race of every enabled DoH endpoint; refreshes the statuses the drawer shows. */
+        internal suspend fun benchmarkDohEndpoints() {
+            preferencesReady.await()
+            val settings = synchronized(this) { preferences }
+            ensureDohSelection(settings, force = true)
+        }
+
         internal suspend fun warmUpDohRoutes(force: Boolean = false): SteamDohWarmupResult {
             preferencesReady.await()
             val settings = synchronized(this) { preferences }
@@ -598,9 +637,11 @@ class SteamAccessManager
                                     routeStore.preferred(networkFingerprint, healthHost, port)
                                         .mapNotNull { address -> address.hostAddress }
                                         .toSet()
+                                // Same substitution rejection as the non-Web resolve path: poisoned
+                                // answers must never become Web dial candidates (device evidence 0.9.79).
                                 selectSteamCandidates(
-                                    systemByAuthority[rule.resolveAuthority].orEmpty(),
-                                    resolvedByAuthority[rule.resolveAuthority].orEmpty(),
+                                    systemByAuthority[rule.resolveAuthority].orEmpty().filterNot(::isPollutedCdnAddress),
+                                    resolvedByAuthority[rule.resolveAuthority].orEmpty().filterNot(::isPollutedCdnAddress),
                                     preferred,
                                     cooling,
                                 ).also { resolved ->
@@ -646,18 +687,25 @@ class SteamAccessManager
                     systemDnsCandidates(enhanced) {
                         runCatching { Dns.SYSTEM.lookup(host) }.getOrDefault(emptyList())
                     }
-                val resolved = if (!enhanced) {
-                    emptyList()
+                val resolution = if (!enhanced) {
+                    DohResolution(emptyMap(), emptyList())
                 } else {
                     when (settings.steamAccessMode) {
-                        SteamAccessMode.HOSTS -> SteamHostsParser.parse(settings.steamAccessHosts)[host].orEmpty()
-                        SteamAccessMode.SMART_DOH -> dohResolver.resolve(
-                            listOf(host) + if (web) SteamAccessRoutes.aliases(host) else emptyList(),
-                            dohEndpointsForProduction(settings),
-                            currentNetworkSupportsIpv6(),
-                        )
+                        SteamAccessMode.HOSTS ->
+                            DohResolution(
+                                mapOf(host to SteamHostsParser.parse(settings.steamAccessHosts)[host].orEmpty()),
+                                emptyList(),
+                            )
+                        SteamAccessMode.SMART_DOH ->
+                            dohResolver.resolveWithOutcomes(
+                                listOf(host) + if (web) SteamAccessRoutes.aliases(host) else emptyList(),
+                                dohEndpointsForProduction(settings),
+                                currentNetworkSupportsIpv6(),
+                            )
                     }
                 }
+                val resolved = resolution.answers.values.flatten().filterNot(::isPollutedCdnAddress)
+                recordDohOutcomes(resolution.outcomes)
                 val cooling = routeStore.coolingDownAddresses(networkFingerprint, host, port)
                 // History ranks only currently resolved addresses; old built-in seeds cannot survive via persistence.
                 val preferred = routeStore.preferred(networkFingerprint, host, port).mapNotNull { it.hostAddress }.toSet()
@@ -672,6 +720,7 @@ class SteamAccessManager
                     } else {
                         selectSteamCandidates(system, resolved, preferred, cooling)
                     }
+                trackEmptyStreak(host, addresses.isEmpty())
                 if (!candidates.put(key, generation, addresses)) {
                     throw IOException("Steam route changed during resolution")
                 }
@@ -834,7 +883,10 @@ class SteamAccessManager
             ) {
                 selectedDohEndpoints
             } else {
-                fallbackDohEndpoints(enabledUrls.map(SteamDohCatalog::endpointFor))
+                // Known-good memory for this fingerprint avoids a cold-start fall to the static order.
+                (dohSelectedMemory[fingerprint] ?: emptyList()).ifEmpty {
+                    fallbackDohEndpoints(enabledUrls.map(SteamDohCatalog::endpointFor))
+                }
             }
         }
 
@@ -867,10 +919,21 @@ class SteamAccessManager
                 ) {
                     return@withLock selectedDohEndpoints
                 }
+                seedDohMemoryFromStorage(settings.steamAccessDohEndpointScores)
                 val endpoints = enabledUrls.map(SteamDohCatalog::endpointFor)
-                val results = dohResolver.benchmark(endpoints)
-                val resultByUrl = results.associateBy { result -> result.endpoint.url }
-                val selected = selectFastestDohEndpoints(endpoints, results)
+                val outcomes = dohResolver.benchmarkAll(endpoints)
+                val outcomeByUrl = outcomes.associateBy { it.endpoint }
+                val scores = dohScoreMemory.getOrPut(fingerprint) { mutableMapOf() }
+                for (outcome in outcomes) {
+                    val score = scores.getOrPut(outcome.endpoint) { DohEndpointScore() }
+                    scores[outcome.endpoint] =
+                        when {
+                            outcome.usable -> score.copy(usable = score.usable + 1)
+                            outcome.available -> score.copy(empty = score.empty + 1)
+                            else -> score.copy(error = score.error + 1)
+                        }
+                }
+                val selected = selectDohEndpoints(endpoints, outcomes, scores)
                 val effective = selected.ifEmpty { fallbackDohEndpoints(endpoints) }
                 val latestFingerprint = preferences.enabledSteamAccessDohEndpoints().joinToString("\u0000")
                 if (candidates.generation != currentGeneration || latestFingerprint != fingerprint) {
@@ -879,14 +942,17 @@ class SteamAccessManager
                 dohSelectionGeneration = currentGeneration
                 dohSelectionFingerprint = fingerprint
                 selectedDohEndpoints = selected
+                dohSelectedMemory[fingerprint] = selected
+                persistDohMemory(fingerprint, selected, scores)
                 mutableState.value = mutableState.value.copy(
                     dohEndpointStatuses = settings.steamAccessDohEndpoints.map { endpoint ->
-                        val result = resultByUrl[endpoint]
+                        val outcome = outcomeByUrl[endpoint]
                         SteamDohEndpointStatus(
                             endpoint = endpoint,
-                            latencyMs = result?.latencyMs,
+                            latencyMs = outcome?.latencyMs,
                             selected = endpoint in effective,
-                            available = result?.available == true,
+                            available = outcome?.available == true,
+                            measured = outcome != null,
                         )
                     },
                     updatedAt = System.currentTimeMillis(),
@@ -896,11 +962,11 @@ class SteamAccessManager
                     attributes = mapOf(
                         "networkType" to networkType,
                         "configuredCount" to endpoints.size.toString(),
-                        "availableCount" to results.count(SteamDohProbeResult::available).toString(),
+                        "measuredCount" to outcomes.size.toString(),
+                        "availableCount" to outcomes.count { it.available }.toString(),
+                        "usableCount" to outcomes.count { it.usable }.toString(),
                         "selectedCount" to selected.size.toString(),
                         "fallbackUsed" to selected.isEmpty().toString(),
-                        "latencyRangeMs" to results.mapNotNull(SteamDohProbeResult::latencyMs)
-                            .let { values -> if (values.isEmpty()) "none" else "${values.min()}-${values.max()}" },
                     ),
                     level = if (selected.isEmpty()) DiagnosticLevel.WARNING else DiagnosticLevel.INFO,
                 )
@@ -924,6 +990,98 @@ class SteamAccessManager
                     }
                 }
                 effective
+            }
+        }
+
+        /** Seeds per-fingerprint memory from persisted storage once, so a fresh generation reuses known-good endpoints. */
+        private fun seedDohMemoryFromStorage(stored: String) {
+            if (dohMemorySeeded) return
+            dohMemorySeeded = true
+            val fingerprints =
+                runCatching { JSONObject(stored) }.getOrNull()?.optJSONObject("fingerprints") ?: return
+            val keys = fingerprints.keys()
+            while (keys.hasNext()) {
+                val fingerprint = keys.next()
+                val entry = fingerprints.optJSONObject(fingerprint) ?: continue
+                entry.optJSONArray("selected")?.let { array ->
+                    val selected = (0 until array.length()).mapNotNull { array.optString(it).ifEmpty { null } }
+                    if (selected.isNotEmpty()) dohSelectedMemory.putIfAbsent(fingerprint, selected)
+                }
+                val scores = entry.optJSONObject("scores") ?: continue
+                val map = dohScoreMemory.getOrPut(fingerprint) { mutableMapOf() }
+                val scoreKeys = scores.keys()
+                while (scoreKeys.hasNext()) {
+                    val url = scoreKeys.next()
+                    val triple = scores.optJSONArray(url) ?: continue
+                    map[url] = DohEndpointScore(triple.optInt(0), triple.optInt(1), triple.optInt(2))
+                }
+            }
+        }
+
+        /** Keeps at most three fingerprints of memory in storage, the current one included. */
+        private suspend fun persistDohMemory(
+            fingerprint: String,
+            selected: List<String>,
+            scores: Map<String, DohEndpointScore>,
+        ) {
+            val fingerprints = JSONObject()
+            (dohSelectedMemory.keys + fingerprint).distinct().take(3).forEach { storedFingerprint ->
+                val entry = JSONObject()
+                entry.put("selected", JSONArray(dohSelectedMemory[storedFingerprint].orEmpty()))
+                val scoreObject = JSONObject()
+                dohScoreMemory[storedFingerprint]?.forEach { (url, score) ->
+                    scoreObject.put(url, JSONArray(listOf(score.usable, score.empty, score.error)))
+                }
+                entry.put("scores", scoreObject)
+                fingerprints.put(storedFingerprint, entry)
+            }
+            val root = JSONObject()
+            root.put("fingerprints", fingerprints)
+            runCatching { settingsRepository.setSteamAccessDohEndpointScores(root.toString()) }
+        }
+
+        /** Connection-layer failure hook: count the streak and drop any cached route for this host. */
+        internal fun onWebPlaneFailure(host: String, port: Int) {
+            trackEmptyStreak(host, true)
+            candidates.invalidate(steamRouteCacheKey(networkType, host, port))
+        }
+
+        /** Connection-layer success hook: clear the streak so healthy hosts never trigger re-races. */
+        internal fun onWebPlaneSuccess(host: String) {
+            emptyStreaks.remove(host)
+        }
+
+        /** Two empty resolutions within a window trigger one bounded re-race of the selected endpoints. */
+        private fun trackEmptyStreak(host: String, empty: Boolean) {
+            if (!empty) {
+                emptyStreaks.remove(host)
+                return
+            }
+            val now = SystemClock.elapsedRealtime()
+            val (start, count) = emptyStreaks[host] ?: (now to 0)
+            val windowStart = if (now - start <= DOH_EMPTY_STREAK_WINDOW_MS) start else now
+            val streak = count + 1
+            emptyStreaks[host] = windowStart to streak
+            if (streak >= DOH_EMPTY_STREAK_THRESHOLD && now >= dohReRaceCooldownUntilMs) {
+                dohReRaceCooldownUntilMs = now + DOH_RE_RACE_COOLDOWN_MS
+                scope.launch {
+                    val latest = preferences
+                    if (latest.steamAccessEnabled && latest.steamAccessMode == SteamAccessMode.SMART_DOH) {
+                        ensureDohSelection(latest, force = true)
+                    }
+                }
+            }
+        }
+
+        /** Folds production resolution outcomes back into endpoint scores: contributed = usable, silent = empty. */
+        private fun recordDohOutcomes(outcomes: List<SteamDohEndpointOutcome>) {
+            if (outcomes.isEmpty()) return
+            val scores = dohScoreMemory.getOrPut(networkFingerprint) { mutableMapOf() }
+            for (outcome in outcomes) {
+                val score = scores.getOrPut(outcome.endpoint) { DohEndpointScore() }
+                scores[outcome.endpoint] =
+                    if (outcome.available) score.copy(usable = score.usable + 1)
+                    else score.copy(empty = score.empty + 1)
             }
         }
 

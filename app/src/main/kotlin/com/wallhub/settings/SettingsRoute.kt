@@ -247,6 +247,7 @@ fun SettingsRoute(
             openSteamSignIn = openSteamSignIn,
             onBack = onBack,
             onAction = viewModel::onAction,
+            onBenchmarkDoh = { viewModel.benchmarkDohEndpoints() },
         )
         SnackbarHost(
             hostState = snackbarHostState,

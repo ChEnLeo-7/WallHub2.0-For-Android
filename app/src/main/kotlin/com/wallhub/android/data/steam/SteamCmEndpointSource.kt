@@ -28,8 +28,8 @@ internal const val CM_WEBSOCKET_PORT = 443
 /** Maximum distinct transport endpoints handed to the engine after route-specific normalization. */
 internal const val MAX_CM_CANDIDATES = 4
 
-private const val CM_DIRECT_FETCH_TIMEOUT_MS = 6_000L
-private const val CM_ENHANCED_FETCH_TIMEOUT_MS = 34_000L
+private const val CM_DIRECT_FETCH_TIMEOUT_MS = 2_000L
+private const val CM_ENHANCED_FETCH_TIMEOUT_MS = 8_000L
 
 private const val TAG = "WallHubSdkRoute"
 private val CM_ENDPOINT_REGEX = Regex("([A-Za-z0-9][A-Za-z0-9.-]*\\.steamserver\\.net):(\\d{2,5})")
@@ -65,15 +65,25 @@ internal class SteamCmEndpointSource
          */
         suspend fun candidates(refreshLive: Boolean = false): String? =
             withContext(Dispatchers.IO) {
-                val live = fetchDirectory()?.let(::cmCandidatesFromBody).orEmpty()
+                // On a cold start the enhanced (bridged) egress may not be decided yet. Doing a live *direct*
+                // directory fetch then burns the long direct timeout on a network that blocks it, stretching
+                // startup. When enhanced is not ready, serve the cached candidates immediately and let the
+                // live refresh happen once the bridged egress is available.
+                val enhancedNow = httpClientFactory.enhancedConnectionEnabled()
                 val cachedCandidates =
-                    if (live.isEmpty() && !refreshLive) {
+                    if (!refreshLive) {
                         cmListCache
                             .loadMostRecent()
                             ?.takeIf { cmListCacheStaleUsable(it.ageMs) }
                             ?.body
                             ?.let(::cmCandidatesFromBody)
                             .orEmpty()
+                    } else {
+                        ""
+                    }
+                val live =
+                    if (enhancedNow || refreshLive || cachedCandidates.isEmpty()) {
+                        fetchDirectory()?.let(::cmCandidatesFromBody).orEmpty()
                     } else {
                         ""
                     }

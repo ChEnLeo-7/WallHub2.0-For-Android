@@ -7,12 +7,17 @@ import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BottomAppBar
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import com.wallhub.android.core.designsystem.WallHubDropdownMenu
+import com.wallhub.android.core.designsystem.WallHubDropdownMenuItem
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
+import androidx.compose.ui.draw.clip
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.remember
@@ -51,9 +56,11 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -77,16 +84,17 @@ import com.wallhub.android.core.designsystem.WallHubAlertDialog
 import com.wallhub.android.core.designsystem.WallHubModalBottomSheet
 import com.wallhub.android.core.model.DEFAULT_STEAM_ACCESS_DOH_ENDPOINTS
 import com.wallhub.android.core.model.STEAM_ACCESS_DOH_ENDPOINT_LIMIT
-import com.wallhub.android.core.model.SteamAccessPhase
+
 import com.wallhub.android.core.model.SteamAccessState
 import com.wallhub.android.core.model.SteamSessionState
 import com.wallhub.android.core.model.SteamWorkshopDataSource
 import com.wallhub.android.core.model.normalizeSteamAccessDohEndpoint
+import kotlinx.coroutines.launch
 import org.uwuaosp.compose.settingslib.CustomPreferenceRow
 import org.uwuaosp.compose.settingslib.SettingsFooter
 import org.uwuaosp.compose.settingslib.PreferenceRow
 import org.uwuaosp.compose.settingslib.SettingsPreferenceGroup
-import org.uwuaosp.compose.settingslib.SwitchPreferenceRow
+
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Add
@@ -99,7 +107,6 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
@@ -107,15 +114,9 @@ import androidx.compose.material.icons.outlined.VisibilityOff
 @Composable
 internal fun SteamSettingsContent(
     session: SteamSessionState,
-    steamAccessEnabled: Boolean,
     steamAccessState: SteamAccessState,
-    steamAccessDohEndpoints: List<String>,
-    steamAccessDisabledDohEndpoints: Set<String>,
     steamWorkshopDataSource: SteamWorkshopDataSource,
-    onSteamAccessEnabledChange: (Boolean) -> Unit,
-    onSteamAccessDohEndpointsChange: (List<String>, Set<String>) -> Unit,
     onSteamWorkshopDataSourceChange: (SteamWorkshopDataSource) -> Unit,
-    onRefreshSteamAccess: () -> Unit,
     savedApiKey: String,
     apiKey: String,
     onApiKeyChanged: (String) -> Unit,
@@ -154,36 +155,6 @@ internal fun SteamSettingsContent(
                 }
             },
         )
-    }
-
-    SettingsSection(
-        title = stringResource(R.string.settings_steam_service_access_title),
-    ) {
-        item {
-            SwitchPreferenceRow(
-                title = stringResource(R.string.settings_steam_automatic_anti_blocking),
-                summary = steamAccessState.summary(),
-                checked = steamAccessEnabled,
-                iconContent = { SettingsPreferenceIcon(Icons.Outlined.Language) },
-                onCheckedChange = onSteamAccessEnabledChange,
-            )
-        }
-        item {
-            SteamAccessDohEndpointsSetting(
-                endpoints = steamAccessDohEndpoints,
-                disabledEndpoints = steamAccessDisabledDohEndpoints,
-                endpointStatuses = steamAccessState.dohEndpointStatuses,
-                onSave = onSteamAccessDohEndpointsChange,
-            )
-        }
-        item {
-            SettingsActionPreference(
-                title = stringResource(R.string.settings_action_check_routes_again),
-                icon = Icons.Outlined.Refresh,
-                onClick = onRefreshSteamAccess,
-                enabled = steamAccessEnabled && steamAccessState.phase != SteamAccessPhase.RESOLVING,
-            )
-        }
     }
 
     SettingsSection(title = stringResource(R.string.settings_steam_account_title)) {
@@ -305,6 +276,7 @@ internal fun SteamAccessDohEndpointsSetting(
     disabledEndpoints: Set<String>,
     endpointStatuses: List<com.wallhub.android.core.model.SteamDohEndpointStatus> = emptyList(),
     onSave: (List<String>, Set<String>) -> Unit,
+    onBenchmarkDoh: suspend () -> Unit = {},
 ) {
     val invalidEndpointError = stringResource(R.string.settings_error_invalid_doh_url)
     val duplicateEndpointError = stringResource(R.string.settings_error_duplicate_doh_url)
@@ -426,6 +398,7 @@ internal fun SteamAccessDohEndpointsSetting(
                             onSave(draftEndpoints, draftDisabledEndpoints)
                             editorVisible = false
                         },
+                        onBenchmarkDoh = onBenchmarkDoh,
                     )
                 }
             }
@@ -480,9 +453,12 @@ internal fun SteamAccessDohEditor(
     onRestoreDefaults: () -> Unit,
     onCancel: () -> Unit,
     onSave: () -> Unit,
+    onBenchmarkDoh: suspend () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var addDialogVisible by rememberSaveable { mutableStateOf(false) }
+    var benchmarkRunning by remember { mutableStateOf(false) }
+    val benchmarkScope = rememberCoroutineScope()
     var infoVisible by rememberSaveable { mutableStateOf(false) }
     val statusByEndpoint = endpointStatuses.associateBy { status -> status.endpoint }
     val selectedCount = endpointStatuses.count { status -> status.selected }
@@ -608,44 +584,86 @@ internal fun SteamAccessDohEditor(
                 }
             }
 
+            item(key = "doh-benchmark") {
+                Button(
+                    onClick = {
+                        benchmarkScope.launch {
+                            benchmarkRunning = true
+                            try {
+                                onBenchmarkDoh()
+                            } finally {
+                                benchmarkRunning = false
+                            }
+                        }
+                    },
+                    enabled = !benchmarkRunning,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    if (benchmarkRunning) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                    } else {
+                        Icon(Icons.Outlined.Speed, contentDescription = null)
+                    }
+                    Spacer(Modifier.width(WallHubSpacing.xs))
+                    Text(stringResource(R.string.settings_action_benchmark_doh_nodes))
+                }
+            }
+
             regions.forEach { region ->
                 val groupEndpoints = endpoints.filter { endpoint ->
                     com.wallhub.android.core.model.SteamDohCatalog.endpointFor(endpoint).region == region
                 }
                 if (groupEndpoints.isNotEmpty() || region == com.wallhub.android.core.model.SteamDohRegion.CUSTOM) {
                     stickyHeader(key = "header-$region") {
-                        ListItem(
-                            colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
-                            headlineContent = {
-                                Text(
-                                    text =
-                                        when (region) {
-                                            com.wallhub.android.core.model.SteamDohRegion.DOMESTIC -> stringResource(R.string.settings_doh_group_domestic)
-                                            com.wallhub.android.core.model.SteamDohRegion.FOREIGN -> stringResource(R.string.settings_doh_group_foreign)
-                                            com.wallhub.android.core.model.SteamDohRegion.CUSTOM -> stringResource(R.string.settings_doh_group_custom)
-                                        },
-                                    style = MaterialTheme.typography.titleSmall,
-                                )
-                            },
-                            trailingContent = {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Badge(
-                                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    ) {
-                                        Text(groupEndpoints.size.toString())
-                                    }
-                                    if (region == com.wallhub.android.core.model.SteamDohRegion.CUSTOM) {
-                                        IconButton(onClick = { addDialogVisible = true }) {
-                                            Icon(
-                                                imageVector = Icons.Outlined.Add,
-                                                contentDescription = stringResource(R.string.settings_add_url),
-                                            )
-                                        }
-                                    }
+                        // 与设置页小节标题同款的竖条 + 标题样式，保留计数徽标与添加按钮
+                        Row(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    // 与抽屉容器同色：视觉上无灰底，同时保留吸顶遮挡
+                                    .background(wallHubStyle().surfaces.sheet)
+                                    .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .width(5.dp)
+                                        .height(18.dp)
+                                        .clip(RoundedCornerShape(3.dp))
+                                        .background(MaterialTheme.colorScheme.primary),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text =
+                                    when (region) {
+                                        com.wallhub.android.core.model.SteamDohRegion.DOMESTIC -> stringResource(R.string.settings_doh_group_domestic)
+                                        com.wallhub.android.core.model.SteamDohRegion.FOREIGN -> stringResource(R.string.settings_doh_group_foreign)
+                                        com.wallhub.android.core.model.SteamDohRegion.CUSTOM -> stringResource(R.string.settings_doh_group_custom)
+                                    },
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                            )
+                            // 计数徽标紧贴标题文字右侧，保留少量间距
+                            Spacer(Modifier.width(8.dp))
+                            Badge(
+                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            ) {
+                                Text(groupEndpoints.size.toString())
+                            }
+                            Spacer(Modifier.weight(1f))
+                            if (region == com.wallhub.android.core.model.SteamDohRegion.CUSTOM) {
+                                IconButton(onClick = { addDialogVisible = true }) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Add,
+                                        contentDescription = stringResource(R.string.settings_add_url),
+                                        tint = MaterialTheme.colorScheme.onSurface,
+                                    )
                                 }
-                            },
-                        )
+                            }
+                        }
                     }
                     if (groupEndpoints.isNotEmpty()) {
                         item(key = "group-$region") {
@@ -661,7 +679,7 @@ internal fun SteamAccessDohEditor(
                                                 maxLatencyMs = maxLatencyMs,
                                                 enabled = endpoint !in disabledEndpoints,
                                                 selected = status?.selected == true,
-                                                measured = status != null,
+                                                measured = status?.measured == true,
                                                 available = status?.available == true,
                                                 latencyMs = status?.latencyMs,
                                                 canDelete = catalogEndpoint.region == com.wallhub.android.core.model.SteamDohRegion.CUSTOM,
@@ -800,22 +818,57 @@ private fun SteamAccessDohEndpointItem(
     modifier: Modifier = Modifier,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
+    val stateLabel =
+        if (enabled) {
+            stringResource(R.string.settings_enabled)
+        } else {
+            stringResource(R.string.settings_disabled)
+        }
+    val latencyColor =
+        when {
+            !available -> MaterialTheme.colorScheme.error
+            latencyMs == null -> MaterialTheme.colorScheme.onSurfaceVariant
+            latencyMs <= 80L -> MaterialTheme.colorScheme.primary
+            latencyMs <= 150L -> MaterialTheme.colorScheme.tertiary
+            else -> MaterialTheme.colorScheme.error
+        }
+    // 状态视觉化：圆点颜色表达可用/不可用/未测速/已禁用，不再用整句问题文案撑高卡片
+    val statusColor =
+        when {
+            !enabled -> MaterialTheme.colorScheme.outline
+            measured && !available -> MaterialTheme.colorScheme.error
+            latencyMs != null && available -> latencyColor
+            else -> MaterialTheme.colorScheme.onSurfaceVariant
+        }
     Column(
-        modifier = modifier.fillMaxWidth().heightIn(min = WallHubSizeTokens.listItemMinimumHeight),
+        // 右内边距补偿三点图标的字形侧边距，使图标视觉右缘与左缘留白等宽
+        modifier =
+            modifier.fillMaxWidth().padding(
+                start = WallHubSpacing.sm,
+                top = WallHubSpacing.sm,
+                bottom = WallHubSpacing.sm,
+                end = 2.dp,
+            ),
     ) {
-        androidx.compose.material3.ListItem(
-            colors = androidx.compose.material3.ListItemDefaults.colors(containerColor = Color.Transparent),
-            headlineContent = {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(WallHubSpacing.xs),
                 ) {
+                    Box(
+                        modifier =
+                            Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(statusColor),
+                    )
                     Text(
                         text = displayName,
                         style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
                     )
                     if (selected) {
                         Badge(
@@ -830,111 +883,116 @@ private fun SteamAccessDohEndpointItem(
                         }
                     }
                 }
-            },
-            supportingContent = {
-                val latencyColor =
-                    when {
-                        !available -> MaterialTheme.colorScheme.error
-                        latencyMs == null -> MaterialTheme.colorScheme.onSurfaceVariant
-                        latencyMs <= 80L -> MaterialTheme.colorScheme.primary
-                        latencyMs <= 150L -> MaterialTheme.colorScheme.tertiary
-                        else -> MaterialTheme.colorScheme.error
-                    }
-                Column(verticalArrangement = Arrangement.spacedBy(WallHubSpacing.xxs)) {
-                    Text(
-                        text = endpoint,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(WallHubSpacing.xs),
-                    ) {
-                        Text(
-                            text =
-                                when {
-                                    !enabled -> stringResource(R.string.settings_disabled)
-                                    latencyMs != null && available -> stringResource(R.string.settings_doh_latency_compact, latencyMs)
-                                    measured && !available -> stringResource(R.string.settings_doh_unavailable_compact)
-                                    else -> stringResource(R.string.settings_doh_not_measured)
-                                },
-                            style = MaterialTheme.typography.labelMedium,
-                            color = latencyColor,
-                            modifier = Modifier.width(64.dp),
-                        )
-                        if (latencyMs != null && available) {
-                            LinearProgressIndicator(
-                                progress = { (latencyMs.toFloat() / maxLatencyMs.toFloat()).coerceIn(0.05f, 1f) },
-                                modifier = Modifier.weight(1f).height(6.dp),
-                                color = latencyColor,
-                                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                gapSize = 0.dp,
-                                drawStopIndicator = {},
+                Spacer(Modifier.height(WallHubSpacing.xxxs))
+                Text(
+                    text = endpoint,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.width(WallHubSpacing.xs))
+            Switch(
+                checked = enabled,
+                onCheckedChange = onEnabledChange,
+                modifier = Modifier.semantics {
+                    contentDescription = "$displayName, $stateLabel"
+                },
+            )
+            // 与左侧留白同档的间隔，保证右簇与左缘观感一致
+            Spacer(Modifier.width(WallHubSpacing.xs))
+            Box(
+                modifier =
+                    Modifier
+                        .size(24.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable { menuExpanded = true },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.MoreVert,
+                    contentDescription = stringResource(R.string.settings_doh_more_actions, displayName),
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(24.dp),
+                )
+            WallHubDropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                WallHubDropdownMenuItem(
+                    text = { Text(stringResource(R.string.settings_doh_move_up)) },
+                    onClick = {
+                        menuExpanded = false
+                        onMoveUp()
+                    },
+                    enabled = canMoveUp,
+                    leadingIcon = { Icon(Icons.Outlined.ArrowUpward, contentDescription = null) },
+                )
+                WallHubDropdownMenuItem(
+                    text = { Text(stringResource(R.string.settings_doh_move_down)) },
+                    onClick = {
+                        menuExpanded = false
+                        onMoveDown()
+                    },
+                    enabled = canMoveDown,
+                    leadingIcon = { Icon(Icons.Outlined.ArrowDownward, contentDescription = null) },
+                )
+                if (canDelete) {
+                    WallHubDropdownMenuItem(
+                        text = {
+                            Text(
+                                stringResource(R.string.settings_action_delete_doh_url),
+                                color = MaterialTheme.colorScheme.error,
                             )
-                        } else {
-                            Spacer(modifier = Modifier.weight(1f))
-                        }
-                    }
-                }
-            },
-            trailingContent = {
-                val stateLabel =
-                    if (enabled) {
-                        stringResource(R.string.settings_enabled)
-                    } else {
-                        stringResource(R.string.settings_disabled)
-                    }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Switch(
-                        checked = enabled,
-                        onCheckedChange = onEnabledChange,
-                        modifier = Modifier.semantics {
-                            contentDescription = "$displayName, $stateLabel"
+                        },
+                        onClick = {
+                            menuExpanded = false
+                            onDelete()
+                        },
+                        leadingIcon = {
+                            Icon(
+                                Icons.Outlined.Delete,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error,
+                            )
                         },
                     )
-                    Box {
-                        IconButton(onClick = { menuExpanded = true }) {
-                            Icon(
-                                imageVector = Icons.Outlined.MoreVert,
-                                contentDescription = stringResource(R.string.settings_doh_more_actions, displayName),
-                            )
-                        }
-                        DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.settings_doh_move_up, displayName)) },
-                                onClick = {
-                                    menuExpanded = false
-                                    onMoveUp()
-                                },
-                                enabled = canMoveUp,
-                                leadingIcon = { Icon(Icons.Outlined.ArrowUpward, contentDescription = null) },
-                            )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.settings_doh_move_down, displayName)) },
-                                onClick = {
-                                    menuExpanded = false
-                                    onMoveDown()
-                                },
-                                enabled = canMoveDown,
-                                leadingIcon = { Icon(Icons.Outlined.ArrowDownward, contentDescription = null) },
-                            )
-                            if (canDelete) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.settings_action_delete_doh_url, endpoint)) },
-                                    onClick = {
-                                        menuExpanded = false
-                                        onDelete()
-                                    },
-                                    leadingIcon = { Icon(Icons.Outlined.Delete, contentDescription = null) },
-                                )
-                            }
-                        }
-                    }
                 }
-            },
-        )
+            }
+            }
+        }
+        // 延迟表现独立成行：横贯内容区全宽，不被超长名称/地址挤压
+        if (latencyMs != null && available) {
+            Spacer(Modifier.height(WallHubSpacing.xxs))
+            Row(
+                // 右缘内收一个图标字形边距，使进度条右端与上方三点图标的视觉右缘对齐
+                modifier = Modifier.padding(end = WallHubSpacing.compact),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(WallHubSpacing.xs),
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_doh_latency_compact, latencyMs),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = latencyColor,
+                )
+                LinearProgressIndicator(
+                    progress = { (latencyMs.toFloat() / maxLatencyMs.toFloat()).coerceIn(0.05f, 1f) },
+                    modifier = Modifier.weight(1f).height(4.dp),
+                    color = latencyColor,
+                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    gapSize = 0.dp,
+                    drawStopIndicator = {},
+                )
+            }
+        } else {
+            // 三态：测过但不可用、从未测过，都用弱化文字说明，不再留白让人误以为全部失败
+            Spacer(Modifier.height(WallHubSpacing.xxs))
+            Text(
+                text = stringResource(
+                    if (measured) R.string.settings_doh_benchmark_failed else R.string.settings_doh_not_measured,
+                ),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 

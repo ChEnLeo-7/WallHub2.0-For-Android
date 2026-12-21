@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PersonOutline
+import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material.icons.outlined.Tune
 
 data class DiagnosticExportUiState(
@@ -147,6 +148,10 @@ sealed interface SettingsAction {
     ) : SettingsAction
 
     data class HomeBottomBarAutoHideChanged(
+        val enabled: Boolean,
+    ) : SettingsAction
+
+    data class InteractionHapticsChanged(
         val enabled: Boolean,
     ) : SettingsAction
 
@@ -317,6 +322,11 @@ internal enum class SettingsCategory(
         labelRes = R.string.settings_category_steam,
         descriptionRes = R.string.settings_category_steam_description,
         icon = Icons.Outlined.PersonOutline,
+    ),
+    EXPERIMENTAL(
+        labelRes = R.string.settings_category_experimental,
+        descriptionRes = R.string.settings_category_experimental_description,
+        icon = Icons.Outlined.Science,
     ),
 }
 

@@ -54,6 +54,8 @@ interface SettingsRepository {
 
     suspend fun setHomeBottomBarAutoHide(enabled: Boolean) = Unit
 
+    suspend fun setInteractionHapticsEnabled(enabled: Boolean) = Unit
+
     suspend fun setDiscoverResultsColumns(columns: Int) = Unit
 
     suspend fun setDownloadPreferences(
@@ -85,6 +87,10 @@ interface SettingsRepository {
     ) = Unit
 
     suspend fun setSteamAccessHosts(hosts: String) = Unit
+
+    suspend fun setSteamAccessDohEndpointScores(scores: String) = Unit
+
+    suspend fun setSteamDohCatalogVersion(version: Int) = Unit
 
     suspend fun setSteamApiKey(apiKey: String) = Unit
 
@@ -395,6 +401,21 @@ interface WorkshopRepository {
     /** Reads a public Wallpaper Engine Workshop page without requiring a Steam Web API key. */
     suspend fun browse(query: WorkshopBrowseQuery): WorkshopPage
 
+    /** Reads public author community stats (follower count); privacy or failure is carried as a marked outcome. */
+    suspend fun fetchAuthorFollowers(steamId: Long): AuthorFollowersOutcome = AuthorFollowersOutcome()
+
+    /** Reads an author's favorited Workshop items with the signed-in session; unsigned reads are marked. */
+    suspend fun fetchAuthorFavorites(steamId: Long): AuthorFavoritesResult = AuthorFavoritesResult(needsLogin = true)
+
+    /** Card-only author favorites read (network plus parse) so the list can publish before enrichment. */
+    suspend fun fetchAuthorFavoritesParsed(steamId: Long): AuthorFavoritesParsedResult = AuthorFavoritesParsedResult(needsLogin = true)
+
+    /** Merges detail enrichment into the given cards by id; a blank key short-circuits to the input. */
+    suspend fun enrichAuthorFavorites(items: List<WorkshopSummary>): List<WorkshopSummary> = items
+
+    /** Resolves the author persona (name + avatar) for the author page header; null when unavailable. */
+    suspend fun fetchAuthorPersona(steamId: Long): AuthorPersona? = null
+
     /** Reads a single public Workshop item and its metadata. */
     suspend fun getDetail(workshopId: Long): WorkshopDetail
 
@@ -590,6 +611,8 @@ interface LocalWallpaperRepository {
         resourceId: String,
         requestedAt: Long,
     )
+
+    fun projectFiles(resourceId: String): List<LocalProjectFile>
 
     suspend fun delete(resource: LocalWallpaperResource): LocalWallpaperDeleteResult
 }

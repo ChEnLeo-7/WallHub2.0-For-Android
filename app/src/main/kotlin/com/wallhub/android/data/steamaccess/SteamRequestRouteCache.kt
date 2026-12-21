@@ -26,6 +26,11 @@ internal class SteamRequestRouteCache(
     }
 
     @Synchronized
+    fun invalidate(key: String) {
+        entries.remove(key)
+    }
+
+    @Synchronized
     fun put(key: String, expectedGeneration: Long, addresses: List<InetAddress>): Boolean {
         if (generation != expectedGeneration) return false
         if (addresses.isEmpty()) return true

@@ -1,44 +1,65 @@
 package com.wallhub.android.data.steamaccess
 
-import com.wallhub.android.core.model.STEAM_ACCESS_DOH_BUILT_IN_LIMIT_PER_REGION
 import com.wallhub.android.core.model.SteamDohEndpoint
 import com.wallhub.android.core.model.SteamDohRegion
 
-internal fun selectFastestDohEndpoints(
+/**
+ * One endpoint's accumulated production history on a network fingerprint: usable contributions, empty
+ * answers and errors. Score ranks endpoints by what they proved useful, not by a single probe latency.
+ */
+internal data class DohEndpointScore(
+    val usable: Int = 0,
+    val empty: Int = 0,
+    val error: Int = 0,
+) {
+    val value: Double get() = usable * 2.0 - empty * 1.0 - error * 0.5
+}
+
+/**
+ * Ranks enabled endpoints by production score first, probe latency second, configured order third, keeps
+ * interleaves the regions that actually
+ * have usable endpoints, and appends available custom endpoints.
+ *
+ * Latency alone used to decide: a fast endpoint answering with unreachable addresses outranked a slower
+ * endpoint answering with reachable ones. Score-first ordering makes proven usefulness the primary signal.
+ */
+internal fun selectDohEndpoints(
     orderedEndpoints: List<SteamDohEndpoint>,
-    results: List<SteamDohProbeResult>,
+    outcomes: List<SteamDohEndpointOutcome>,
+    scores: Map<String, DohEndpointScore>,
 ): List<String> {
-    val resultByUrl = results.associateBy { result -> result.endpoint.url }
-    fun fastest(region: SteamDohRegion): List<String> =
+    val outcomeByUrl = outcomes.associateBy { it.endpoint }
+    fun ranked(region: SteamDohRegion): List<String> =
         orderedEndpoints
             .withIndex()
             .filter { (_, endpoint) -> endpoint.region == region }
             .mapNotNull { (priority, endpoint) ->
-                resultByUrl[endpoint.url]
-                    ?.takeIf(SteamDohProbeResult::available)
-                    ?.let { result -> Triple(endpoint.url, result.latencyMs ?: Long.MAX_VALUE, priority) }
+                val outcome = outcomeByUrl[endpoint.url] ?: return@mapNotNull null
+                if (!outcome.available) return@mapNotNull null
+                val score = scores[endpoint.url] ?: DohEndpointScore()
+                Triple(endpoint.url, score.value, outcome.latencyMs ?: Long.MAX_VALUE) to priority
             }
-            .sortedWith(compareBy<Triple<String, Long, Int>> { it.second }.thenBy { it.third })
-            .take(STEAM_ACCESS_DOH_BUILT_IN_LIMIT_PER_REGION)
-            .map { it.first }
-    val builtIns = interleave(
-        fastest(SteamDohRegion.DOMESTIC),
-        fastest(SteamDohRegion.FOREIGN),
-    )
-    val custom = orderedEndpoints
-        .filter { endpoint -> endpoint.region == SteamDohRegion.CUSTOM }
-        .filter { endpoint -> resultByUrl[endpoint.url]?.available == true }
-        .map { endpoint -> endpoint.url }
+            .sortedWith(
+                compareBy<Pair<Triple<String, Double, Long>, Int>> { -it.first.second }
+                    .thenBy { it.first.third }
+                    .thenBy { it.second },
+            )
+            .map { it.first.first }
+    val builtIns =
+        interleave(ranked(SteamDohRegion.DOMESTIC), ranked(SteamDohRegion.FOREIGN))
+    val custom =
+        orderedEndpoints
+            .filter { endpoint -> endpoint.region == SteamDohRegion.CUSTOM }
+            .filter { endpoint -> outcomeByUrl[endpoint.url]?.available == true }
+            .map { it.url }
     return (builtIns + custom).distinct()
 }
 
 internal fun fallbackDohEndpoints(orderedEndpoints: List<SteamDohEndpoint>): List<String> =
     interleave(
         orderedEndpoints.filter { it.region == SteamDohRegion.DOMESTIC }
-            .take(STEAM_ACCESS_DOH_BUILT_IN_LIMIT_PER_REGION)
             .map(SteamDohEndpoint::url),
         orderedEndpoints.filter { it.region == SteamDohRegion.FOREIGN }
-            .take(STEAM_ACCESS_DOH_BUILT_IN_LIMIT_PER_REGION)
             .map(SteamDohEndpoint::url),
     ) + orderedEndpoints.filter { it.region == SteamDohRegion.CUSTOM }.take(5).map(SteamDohEndpoint::url)
 

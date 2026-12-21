@@ -83,6 +83,8 @@ data class SteamDohEndpointStatus(
     val latencyMs: Long? = null,
     val selected: Boolean = false,
     val available: Boolean = false,
+    /** True only when this endpoint was actually probed in the latest benchmark run. */
+    val measured: Boolean = false,
 )
 
 data class SteamAccessState(
@@ -188,6 +190,7 @@ data class AppPreferences(
     val homeSearchFab: Boolean = true,
     val showHomeTopInfo: Boolean = false,
     val homeBottomBarAutoHide: Boolean = false,
+    val interactionHapticsEnabled: Boolean = true,
     val homeFiltersRemembered: Boolean = false,
     val homeFiltersSnapshot: String = "",
     val discoverResultsColumns: Int = 2,
@@ -207,6 +210,9 @@ data class AppPreferences(
     val steamAccessMode: SteamAccessMode = SteamAccessMode.SMART_DOH,
     val steamAccessDohEndpoints: List<String> = DEFAULT_STEAM_ACCESS_DOH_ENDPOINTS,
     val steamAccessDisabledDohEndpoints: Set<String> = emptySet(),
+    /** Persisted per-fingerprint DoH selection memory: selected list plus endpoint scores. */
+    val steamAccessDohEndpointScores: String = "",
+    val steamDohCatalogVersion: Int = 0,
     val steamAccessHosts: String = "",
     val mediaCacheLimitMb: Int = DEFAULT_STREAM_CACHE_MB,
     val steamApiKey: String = "",
@@ -294,7 +300,6 @@ fun normalizeSteamAccessDohEndpoints(endpoints: List<String>): List<String> =
         .asSequence()
         .mapNotNull(::normalizeSteamAccessDohEndpoint)
         .distinct()
-        .take(STEAM_ACCESS_DOH_ENDPOINT_LIMIT)
         .toList()
 
 fun AppPreferences.enabledSteamAccessDohEndpoints(): List<String> =
