@@ -15,6 +15,8 @@ import com.wallhub.android.data.steam.SteamContentSdkRouteFactory
 import com.wallhub.android.data.steam.SteamContentSdkSessionBackend
 import com.wallhub.android.data.steam.SteamContentSdkSessionMessages
 import com.wallhub.android.data.steam.SteamSessionNetworkReadinessSource
+import com.wallhub.android.data.steam.SteamWebCookieProvider
+import com.wallhub.android.data.steam.SteamWebCookieSource
 import io.steamcontent.sdk.SessionMode
 import com.wallhub.android.data.steam.SteamDeviceSeedStore
 import dagger.Module
@@ -107,4 +109,10 @@ internal object SteamSessionBackendModule {
             admissionStore = AndroidSteamAccountAdmissionStore(context),
             networkReadiness = networkReadiness,
         )
+
+    @Provides
+    @Singleton
+    internal fun provideSteamWebCookieSource(
+        provider: SteamWebCookieProvider,
+    ): SteamWebCookieSource = provider
 }

@@ -8,6 +8,8 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.wallhub.android.core.designsystem.WallHubWindowLayout
+import com.wallhub.android.core.model.AuthorFavoritesStatus
+import com.wallhub.android.core.model.AuthorFollowersStatus
 import com.wallhub.android.core.model.HomeCardAction
 import com.wallhub.android.core.model.HomePaginationMode
 import com.wallhub.android.core.model.MAX_MANUAL_HOME_COLUMNS
@@ -49,6 +51,13 @@ internal data class HomeCardLayoutKey(
 private fun defaultHomeCardsPerRow(windowLayout: WallHubWindowLayout): Int =
     if (windowLayout == WallHubWindowLayout.EXPANDED) 4 else 2
 
+/**
+ * Narrowest card the phone grid is allowed to render before the column count is clamped. Below the
+ * full-card readability width (see [HomeCardCompactWidthThreshold]) cards switch to the compact
+ * poster variant, so the floor can be tighter than the old full-card minimum.
+ */
+internal val COMPACT_HOME_CARD_MIN_WIDTH = 108.dp
+
 internal fun displayedHomeCardsPerRow(
     configuredColumns: Int,
     windowLayout: WallHubWindowLayout,
@@ -60,7 +69,7 @@ internal fun effectiveHomeGridColumns(
     availableWidth: Dp,
     configuredColumns: Int,
     windowLayout: WallHubWindowLayout,
-    minCardWidth: Dp = if (windowLayout == WallHubWindowLayout.COMPACT) 160.dp else 180.dp,
+    minCardWidth: Dp = if (windowLayout == WallHubWindowLayout.COMPACT) COMPACT_HOME_CARD_MIN_WIDTH else 180.dp,
     maxCardWidth: Dp = 220.dp,
     spacing: Dp = 12.dp,
 ): Int {
@@ -197,10 +206,19 @@ data class HomeUiState(
     val homeSearchFab: Boolean = true,
     val showHomeTopInfo: Boolean = false,
     val homeBottomBarAutoHide: Boolean = false,
+    val authorFollowers: Long? = null,
+    val authorFollowersStatus: AuthorFollowersStatus = AuthorFollowersStatus.LOADING,
+    val authorFavorites: List<WorkshopSummary> = emptyList(),
+    val authorFavoritesStatus: AuthorFavoritesStatus = AuthorFavoritesStatus.IDLE,
+    val authorName: String? = null,
+    val authorAvatarUrl: String? = null,
 ) {
     val activeFilterCount: Int
         get() = filterSelection().activeSectionCount() + if (requiredTags.isNotEmpty()) 1 else 0
 }
+
+/** 作者专属页的内容页签：制作的壁纸 / 收藏的壁纸。 */
+enum class HomeAuthorTab { CREATED, FAVORITES }
 
 sealed interface HomeAction {
     data class QueryChanged(
@@ -267,6 +285,18 @@ sealed interface HomeAction {
 
     data class OpenSteam(
         val workshopId: Long,
+    ) : HomeAction
+
+    data class LoadAuthorFollowers(
+        val steamId: Long,
+    ) : HomeAction
+
+    data class LoadAuthorFavorites(
+        val steamId: Long,
+    ) : HomeAction
+
+    data class LoadAuthorPersona(
+        val steamId: Long,
     ) : HomeAction
 }
 

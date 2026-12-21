@@ -229,10 +229,10 @@ class WorkshopDetailViewModel
                     inlineVideoError = null,
                 )
             refreshInteraction()
+            if (shouldAutoLoadComments(mutableState.value)) {
+                commentsLoadJob = viewModelScope.launch { loadComments(refresh = true) }
+            }
             detailLoadJob = viewModelScope.launch {
-                if (shouldAutoLoadComments(mutableState.value)) {
-                    loadComments(refresh = true)
-                }
                 runCatching { workshopRepository.getDetail(workshopId) }
                     .onSuccess { detail ->
                         ensureActive()
@@ -247,9 +247,6 @@ class WorkshopDetailViewModel
                         // Let the first content frame render before starting secondary reads and state writes.
                         viewModelScope.launch {
                             yield()
-                            if (shouldAutoLoadComments(mutableState.value)) {
-                                loadComments(refresh = true)
-                            }
                             val author =
                                 runCatching {
                                     // A detail opened from a list the SDK seeded (favorites, library) can arrive

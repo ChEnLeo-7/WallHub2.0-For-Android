@@ -24,22 +24,24 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
@@ -64,6 +66,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
@@ -89,6 +92,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -151,6 +155,7 @@ import com.wallhub.android.core.designsystem.WallHubWindowLayout
 import com.wallhub.android.core.designsystem.wallHubStyle
 import com.wallhub.android.core.designsystem.localizedTitle
 import com.wallhub.android.core.designsystem.rememberWallHubDirectionalCollapseConnection
+import com.wallhub.android.core.model.AuthorFavoritesStatus
 import com.wallhub.android.core.model.HomeCardAction
 import com.wallhub.android.core.model.SubscriptionState
 import com.wallhub.android.core.model.HomePaginationMode
@@ -193,6 +198,7 @@ internal fun HomeScreen(
     onBottomNavigationCollapsedChanged: (Boolean) -> Unit = {},
     floatingBottomBarAutoHideActive: Boolean = false,
     floatingNavigation: @Composable BoxScope.() -> Unit = {},
+    authorInitialTab: HomeAuthorTab = HomeAuthorTab.CREATED,
 ) {
     val focusManager = LocalFocusManager.current
     val pullToRefreshState = rememberPullToRefreshState()
@@ -258,7 +264,8 @@ internal fun HomeScreen(
         if (scrollToTopRequest > handledScrollToTopRequest) {
             // Reselecting the home destination (bottom bar, rail item or logo) is a request to return to
             // the top of the feed and reload it, not just to scroll: the applied filters stay in place.
-            gridState.scrollToItem(0)
+            // Animate instead of cutting so the return reads as a scroll back to the top.
+            gridState.animateScrollToItem(0)
             onAction(HomeAction.Refresh)
             handledScrollToTopRequest = scrollToTopRequest
         }
@@ -267,6 +274,15 @@ internal fun HomeScreen(
         if (state.successfulSearchToken > handledSearchToken) {
             gridState.scrollToItem(0)
             handledSearchToken = state.successfulSearchToken
+        }
+    }
+    LaunchedEffect(state.creatorId) {
+        val steamId = state.creatorId?.toLongOrNull()
+        if (steamId != null) {
+            onAction(HomeAction.LoadAuthorFollowers(steamId))
+            onAction(HomeAction.LoadAuthorPersona(steamId))
+            // 进入作者页即静默预加载收藏：切页签时无需等待网络。
+            onAction(HomeAction.LoadAuthorFavorites(steamId))
         }
     }
     val filtersCollapsed by remember {
@@ -323,6 +339,7 @@ internal fun HomeScreen(
                     onAction = onAction,
                     onOpenSettings = onOpenSettings,
                     onBack = onBack,
+                    authorInitialTab = authorInitialTab,
                     gridState = gridState,
                     cardScene = cardScene,
                     filtersCollapsed = filtersCollapsed,
@@ -364,6 +381,14 @@ internal fun HomeScreen(
             )
             val searchBottomPadding =
                 LocalWallHubOverlayBottomClearance.current + WallHubSpacing.xs
+            // One clamped offset drives the pill instead of stacking the IME inset padding under a
+            // separately tweened clearance: reading the live IME bottom height lets the pill ride
+            // the keyboard's own animation, and the resting navigation clearance acts as a floor, so
+            // while the keyboard closes the pill descends with it but never sinks below its resting
+            // position — no dip-then-rise overshoot when the keyboard leaves.
+            val imeBottomPadding = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
+            val searchFloatingBottomPadding =
+                maxOf(imeBottomPadding + WallHubSpacing.xs, searchBottomPadding)
             AnimatedVisibility(
                 visible =
                     state.homeSearchFab &&
@@ -396,8 +421,7 @@ internal fun HomeScreen(
                     modifier =
                         Modifier
                             .padding(horizontal = WallHubSpacing.md)
-                            .imePadding()
-                            .padding(bottom = searchBottomPadding),
+                            .padding(bottom = searchFloatingBottomPadding),
                 )
             }
             if (modalFiltersActive) floatingNavigation()
@@ -426,6 +450,7 @@ private fun HomeScreenFrame(
     onSearchBoundsChanged: (IntRect) -> Unit,
     focusManager: androidx.compose.ui.focus.FocusManager,
     chromeHidden: Boolean,
+    authorInitialTab: HomeAuthorTab = HomeAuthorTab.CREATED,
     pullToRefreshState: PullToRefreshState,
     showPullToRefresh: Boolean,
     onContentTopChanged: (Int) -> Unit,
@@ -466,6 +491,7 @@ private fun HomeScreenFrame(
             focusManager = focusManager,
             cardScene = cardScene,
             chromeHidden = chromeHidden,
+            authorInitialTab = authorInitialTab,
             pullToRefreshState = pullToRefreshState,
             showPullToRefresh = showPullToRefresh,
             onContentTopChanged = onContentTopChanged,
@@ -488,12 +514,25 @@ private fun HomeScreenBody(
     onSearchBoundsChanged: (IntRect) -> Unit,
     focusManager: androidx.compose.ui.focus.FocusManager,
     chromeHidden: Boolean,
+    authorInitialTab: HomeAuthorTab = HomeAuthorTab.CREATED,
     pullToRefreshState: PullToRefreshState,
     showPullToRefresh: Boolean,
     onContentTopChanged: (Int) -> Unit,
 ) {
     val coroutineScope = rememberCoroutineScope()
     val useFloatingSearch = state.homeSearchFab && onBack == null
+    val authorMode = state.creatorId != null
+    var authorTab by remember(state.creatorId, authorInitialTab) { mutableStateOf(authorInitialTab) }
+    val authorPagerState = rememberPagerState(initialPage = authorInitialTab.ordinal) { 2 }
+    LaunchedEffect(authorPagerState.currentPage) {
+        authorTab = HomeAuthorTab.entries[authorPagerState.currentPage]
+    }
+    LaunchedEffect(authorMode, state.creatorId, authorTab) {
+        if (authorMode && authorTab == HomeAuthorTab.FAVORITES) {
+            val steamId = state.creatorId?.toLongOrNull()
+            if (steamId != null) onAction(HomeAction.LoadAuthorFavorites(steamId))
+        }
+    }
     val navigationClearance = LocalWallHubOverlayBottomClearance.current + WallHubSpacing.xs
     val searchBottomPadding = navigationClearance
     val searchClearance =
@@ -537,6 +576,83 @@ private fun HomeScreenBody(
                 listContentDescription = stringResource(R.string.home_list_view),
             )
         }
+        val resultsContent: @Composable (Modifier) -> Unit = { modifier ->
+            HomeResults(
+                state = state,
+                scrollingHeader =
+                    if (showScrollingPadToolbar) {
+                        {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().height(64.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (state.showHomeTopInfo) {
+                                    Column {
+                                        Text(
+                                            text = homeDataSourceLabel,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = homeLoadingSummary,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.weight(1f))
+                                toolbarActions()
+                            }
+                        }
+                    } else {
+                        null
+                    },
+                onRetry = { onAction(HomeAction.Refresh) },
+                onLoadNextPage = { onAction(HomeAction.LoadNextPage) },
+                onPageSelected = { page ->
+                    onAction(HomeAction.SelectPage(page))
+                    coroutineScope.launch { gridState.animateScrollToItem(0) }
+                },
+                onOpenDetail = { onAction(HomeAction.OpenDetail(it)) },
+                onPrimaryAction = { item ->
+                    when (state.cardAction) {
+                        HomeCardAction.DOWNLOAD -> onAction(HomeAction.RequestDownload(item))
+                        HomeCardAction.PLAY_VIDEO ->
+                            if (item.type == WorkshopType.VIDEO) {
+                                onAction(HomeAction.OpenDetail(item.id))
+                            } else {
+                                onAction(HomeAction.RequestDownload(item))
+                            }
+                        HomeCardAction.OPEN_STEAM -> onAction(HomeAction.OpenSteam(item.id))
+                        HomeCardAction.SUBSCRIBE ->
+                            onAction(
+                                HomeAction.SetSubscribed(
+                                    item,
+                                    item.subscriptionState != SubscriptionState.SUBSCRIBED,
+                                ),
+                            )
+                    }
+                },
+                onSearchAuthor = { onAction(HomeAction.SearchAuthor(it)) },
+                onCopyText = { text, message -> onAction(HomeAction.CopyText(text, message)) },
+                onOpenSteam = { onAction(HomeAction.OpenSteam(it)) },
+                onSetSubscribed = { item, subscribed -> onAction(HomeAction.SetSubscribed(item, subscribed)) },
+                onAuthorNameRequested = { onAction(HomeAction.RequestAuthorDisplayName(it)) },
+                gridState = gridState,
+                coverRequestSizePx = coverRequestSizePx,
+                cardScene = cardScene,
+                pullToRefreshState = pullToRefreshState,
+                showPullToRefresh = showPullToRefresh,
+                onContentTopChanged = onContentTopChanged,
+                bottomContentPadding = maxOf(navigationClearance, searchClearance),
+                modifier = modifier,
+            )
+        }
+
         WallHubPageScaffold(
             title = stringResource(R.string.app_name),
             titleContent = {
@@ -583,101 +699,71 @@ private fun HomeScreenBody(
                     }
                 }
             },
-            showAppBar = onBack == null && !showScrollingPadToolbar,
+            showAppBar = !authorMode && onBack == null && !showScrollingPadToolbar,
             actions = toolbarActions,
         ) { padding ->
-            Column(
-                modifier =
-                    Modifier
-                        .fillMaxSize()
-                        .padding(padding),
-            ) {
-                if (!useFloatingSearch) {
-                    HomePersistentSearchBar(
-                        state = state,
-                        onQueryChanged = { onAction(HomeAction.QueryChanged(it)) },
-                        onSubmitSearch = { onAction(HomeAction.SubmitSearch) },
-                        onSearchBoundsChanged = onSearchBoundsChanged,
-                        onClear = { onAction(HomeAction.QueryChanged("")) },
-                        onBack = onBack,
-                        showFilters = filtersOpen,
-                        onToggleFilters = onOpenFilters,
-                    )
-                }
-                HomeResults(
-                    state = state,
-                    scrollingHeader =
-                        if (showScrollingPadToolbar) {
-                            {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().height(64.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    if (state.showHomeTopInfo) {
-                                        Column {
-                                            Text(
-                                                text = homeDataSourceLabel,
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                            Text(
-                                                text = homeLoadingSummary,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        }
-                                    }
-                                    Spacer(modifier = Modifier.weight(1f))
-                                    toolbarActions()
-                                }
+            Box(modifier = Modifier.fillMaxSize().padding(padding)) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    if (authorMode) {
+                        AuthorProfileHeader(
+                            state = state,
+                            tab = authorTab,
+                            onTabChange = { target ->
+                                coroutineScope.launch { authorPagerState.animateScrollToPage(target.ordinal) }
+                            },
+                            onBack = onBack,
+                            createdCount = state.totalCount,
+                            favoritesCount =
+                                state.authorFavorites.size.takeIf {
+                                    state.authorFavoritesStatus == AuthorFavoritesStatus.LOADED && it < 100
+                                },
+                        )
+                    } else if (!useFloatingSearch) {
+                        HomePersistentSearchBar(
+                            state = state,
+                            onQueryChanged = { onAction(HomeAction.QueryChanged(it)) },
+                            onSubmitSearch = { onAction(HomeAction.SubmitSearch) },
+                            onSearchBoundsChanged = onSearchBoundsChanged,
+                            onClear = { onAction(HomeAction.QueryChanged("")) },
+                            onBack = onBack,
+                            showFilters = filtersOpen,
+                            onToggleFilters = onOpenFilters,
+                        )
+                    }
+                    if (authorMode) {
+                        HorizontalPager(
+                            state = authorPagerState,
+                            modifier = Modifier.fillMaxSize().weight(1f),
+                        ) { page ->
+                            when (page) {
+                                0 -> resultsContent(Modifier.fillMaxSize())
+                                else ->
+                                    AuthorFavoritesContent(
+                                        state = state,
+                                        onAction = onAction,
+                                        coverSizePx = coverRequestSizePx,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
                             }
-                        } else {
-                            null
-                        },
-                    onRetry = { onAction(HomeAction.Refresh) },
-                    onLoadNextPage = { onAction(HomeAction.LoadNextPage) },
-                    onPageSelected = { page ->
-                        onAction(HomeAction.SelectPage(page))
-                        coroutineScope.launch { gridState.animateScrollToItem(0) }
-                    },
-                    onOpenDetail = { onAction(HomeAction.OpenDetail(it)) },
-                    onPrimaryAction = { item ->
-                        when (state.cardAction) {
-                            HomeCardAction.DOWNLOAD -> onAction(HomeAction.RequestDownload(item))
-                            HomeCardAction.PLAY_VIDEO ->
-                                if (item.type == WorkshopType.VIDEO) {
-                                    onAction(HomeAction.OpenDetail(item.id))
-                                } else {
-                                    onAction(HomeAction.RequestDownload(item))
-                                }
-                            HomeCardAction.OPEN_STEAM -> onAction(HomeAction.OpenSteam(item.id))
-                            HomeCardAction.SUBSCRIBE ->
-                                onAction(
-                                    HomeAction.SetSubscribed(
-                                        item,
-                                        item.subscriptionState != SubscriptionState.SUBSCRIBED,
-                                    ),
-                                )
                         }
-                    },
-                    onSearchAuthor = { onAction(HomeAction.SearchAuthor(it)) },
-                    onCopyText = { text, message -> onAction(HomeAction.CopyText(text, message)) },
-                    onOpenSteam = { onAction(HomeAction.OpenSteam(it)) },
-                    onSetSubscribed = { item, subscribed -> onAction(HomeAction.SetSubscribed(item, subscribed)) },
-                    onAuthorNameRequested = { onAction(HomeAction.RequestAuthorDisplayName(it)) },
-                    gridState = gridState,
-                    coverRequestSizePx = coverRequestSizePx,
-                    cardScene = cardScene,
-                    pullToRefreshState = pullToRefreshState,
-                    showPullToRefresh = showPullToRefresh,
-                    onContentTopChanged = onContentTopChanged,
-                    bottomContentPadding = maxOf(navigationClearance, searchClearance),
-                    modifier = Modifier.weight(1f),
-                )
+                    } else {
+                        resultsContent(Modifier.weight(1f))
+                    }
+                }
+                if (authorMode) {
+                    FloatingActionButton(
+                        onClick = onOpenFilters,
+                        modifier =
+                            Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(end = 16.dp, bottom = 24.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.FilterAlt,
+                            contentDescription = stringResource(R.string.home_open_all_filters),
+                        )
+                    }
+                }
             }
         }
     }
@@ -1283,74 +1369,80 @@ internal fun HomeResults(
                         batchKey = prefetchBatchKey,
                         leadingItemCount = leadingGridItemCount,
                     )
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(layoutKey.effectiveColumns),
-                        state = gridState,
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding =
-                            PaddingValues(
-                                start = HOME_GRID_HORIZONTAL_PADDING,
-                                top = WallHubSpacing.xs,
-                                end = HOME_GRID_HORIZONTAL_PADDING,
-                                bottom = bottomContentPadding,
-                            ),
-                        horizontalArrangement = Arrangement.spacedBy(HOME_GRID_ITEM_SPACING),
-                        verticalArrangement = Arrangement.spacedBy(HOME_GRID_ITEM_SPACING),
-                    ) {
-                        scrollingHeader?.let { header ->
-                            item(
-                                key = "home-scrolling-toolbar",
-                                span = { GridItemSpan(maxLineSpan) },
-                            ) {
-                                header()
+                    key(state.successfulSearchToken) {
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(layoutKey.effectiveColumns),
+                            state = gridState,
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding =
+                                PaddingValues(
+                                    start = HOME_GRID_HORIZONTAL_PADDING,
+                                    top = WallHubSpacing.xs,
+                                    end = HOME_GRID_HORIZONTAL_PADDING,
+                                    bottom = bottomContentPadding,
+                                ),
+                            horizontalArrangement = Arrangement.spacedBy(HOME_GRID_ITEM_SPACING),
+                            verticalArrangement = Arrangement.spacedBy(HOME_GRID_ITEM_SPACING),
+                        ) {
+                            scrollingHeader?.let { header ->
+                                item(
+                                    key = "home-scrolling-toolbar",
+                                    span = { GridItemSpan(maxLineSpan) },
+                                ) {
+                                    header()
+                                }
                             }
-                        }
-                        itemsIndexed(
-                            items = state.items,
-                            key = { _, item -> item.id },
-                            contentType = { _, item -> item.type },
-                        ) { _, item ->
-                            HomeWorkshopCard(
-                                item = item,
-                                action = state.cardAction,
-                                coverSizePx = coverSizePx,
-                                onClick = { onOpenDetail(item.id) },
-                                onLongPress = {
-                                    onAuthorNameRequested(item)
-                                    cardScene.open(item.id)
-                                },
-                                onPrimaryAction = { onPrimaryAction(item) },
-                                listMode = layoutKey.listMode,
-                                modifier =
-                                    Modifier.animateItem(
-                                        placementSpec =
-                                            spring(
-                                                dampingRatio = Spring.DampingRatioNoBouncy,
-                                                stiffness = Spring.StiffnessMediumLow,
-                                            ),
-                                    ),
-                            )
-                        }
-                        item(span = { GridItemSpan(maxLineSpan) }) {
-                            when {
-                                state.paginationMode == HomePaginationMode.INFINITE_SCROLL && state.isLoadingMore ->
-                                    Box(
-                                        modifier =
-                                            Modifier
-                                                .fillMaxWidth()
-                                                .padding(WallHubSpacing.sm),
-                                        contentAlignment = Alignment.Center,
-                                    ) { CircularProgressIndicator() }
+                            itemsIndexed(
+                                items = state.items,
+                                key = { _, item -> item.id },
+                                contentType = { _, item -> item.type },
+                            ) { _, item ->
+                                HomeWorkshopCard(
+                                    item = item,
+                                    action = state.cardAction,
+                                    coverSizePx = coverSizePx,
+                                    onClick = { onOpenDetail(item.id) },
+                                    onLongPress = {
+                                        onAuthorNameRequested(item)
+                                        cardScene.open(item.id)
+                                    },
+                                    onPrimaryAction = { onPrimaryAction(item) },
+                                    listMode = layoutKey.listMode,
+                                    compact =
+                                        !layoutKey.listMode &&
+                                        gridCardWidth < HomeCardCompactWidthThreshold,
+                                    modifier =
+                                        Modifier.animateItem(
+                                            placementSpec =
+                                                spring(
+                                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                                    stiffness = Spring.StiffnessMediumLow,
+                                                ),
+                                        ),
+                                )
+                            }
+                            item(span = { GridItemSpan(maxLineSpan) }) {
+                                when {
+                                    state.paginationMode == HomePaginationMode.INFINITE_SCROLL && state.isLoadingMore ->
+                                        Box(
+                                            modifier =
+                                                Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(WallHubSpacing.sm),
+                                            contentAlignment = Alignment.Center,
+                                        ) { CircularProgressIndicator() }
 
-                                state.paginationMode == HomePaginationMode.PAGED ->
-                                    HomePagination(
-                                        currentPage = state.currentPage,
-                                        totalPages = state.totalPages,
-                                        isLoading = state.isPageLoading,
-                                        onPageSelected = onPageSelected,
-                                    )
+                                    state.paginationMode == HomePaginationMode.PAGED &&
+                                        !(state.creatorId != null && state.totalPages <= 1) ->
+                                        HomePagination(
+                                            currentPage = state.currentPage,
+                                            totalPages = state.totalPages,
+                                            isLoading = state.isPageLoading,
+                                            onPageSelected = onPageSelected,
+                                        )
 
-                                else -> Spacer(modifier = Modifier.height(WallHubSpacing.sm))
+                                    else -> Spacer(modifier = Modifier.height(WallHubSpacing.sm))
+                                }
                             }
                         }
                     }

@@ -39,9 +39,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -51,7 +49,6 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -90,15 +87,15 @@ import com.wallhub.android.NAVIGATION_EASING
 import com.wallhub.android.R
 import com.wallhub.android.core.designsystem.LocalWallHubAdaptiveLayout
 import com.wallhub.android.core.designsystem.WallHubColorTokens
-import com.wallhub.android.core.designsystem.WallHubDividerVariant
 import com.wallhub.android.core.designsystem.WallHubEmptyState
-import com.wallhub.android.core.designsystem.WallHubHorizontalDivider
 import com.wallhub.android.core.designsystem.WallHubShapeTokens
 import com.wallhub.android.core.designsystem.WallHubSizeTokens
 import com.wallhub.android.core.designsystem.WallHubSpacing
 import com.wallhub.android.core.designsystem.wallHubStyle
 import com.wallhub.android.core.designsystem.localizedAuthor
 import com.wallhub.android.core.designsystem.localizedTitle
+import com.wallhub.android.core.designsystem.WallHubTabBar
+import com.wallhub.android.core.designsystem.WallHubTab
 import com.wallhub.android.core.model.ExportFormat
 import com.wallhub.android.core.model.MpkgConversionPreset
 import com.wallhub.android.core.model.SteamSessionPhase
@@ -1003,14 +1000,8 @@ internal fun ColumnScope.WorkshopDetailTabPager(
     onSearchTag: (String) -> Unit,
 ) {
     val coroutineScope = rememberCoroutineScope()
-    val detailStyle = wallHubStyle()
-    PrimaryTabRow(
-        selectedTabIndex = pagerState.currentPage,
-        containerColor = detailStyle.surfaces.page,
-        contentColor = MaterialTheme.colorScheme.primary,
-        divider = { if (detailStyle.dividers.showTabDivider) DetailDivider() },
-    ) {
-        DetailTab(
+    WallHubTabBar(selectedTabIndex = pagerState.currentPage) {
+        WallHubTab(
             selected = pagerState.currentPage == DETAIL_OVERVIEW_PAGE,
             text = stringResource(R.string.detail_details),
             onClick = {
@@ -1023,7 +1014,7 @@ internal fun ColumnScope.WorkshopDetailTabPager(
             commentsTotal?.takeIf { it > 0 }?.let { total ->
                 stringResource(R.string.detail_comments_count, total)
             } ?: stringResource(R.string.detail_comments)
-        DetailTab(
+        WallHubTab(
             selected = pagerState.currentPage == DETAIL_COMMENTS_PAGE,
             text = commentsLabel,
             onClick = {
@@ -1279,29 +1270,4 @@ internal fun DetailCover(
     }
 }
 
-@Composable
-private fun DetailDivider() {
-    WallHubHorizontalDivider(variant = WallHubDividerVariant.Subtle)
-}
 
-@Composable
-@OptIn(ExperimentalMaterial3Api::class)
-private fun DetailTab(
-    selected: Boolean,
-    text: String,
-    onClick: () -> Unit,
-) {
-    CompositionLocalProvider(LocalRippleConfiguration provides null) {
-        Tab(
-            selected = selected,
-            onClick = onClick,
-            text = {
-                Text(
-                    text = text,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                    maxLines = 1,
-                )
-            },
-        )
-    }
-}

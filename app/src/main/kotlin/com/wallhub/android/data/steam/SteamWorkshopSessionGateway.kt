@@ -15,7 +15,9 @@ internal fun workshopSessionAccessForBrowse(
     creatorId: String?,
 ): WorkshopSessionAccess =
     when {
-        !creatorId.isNullOrBlank() -> WorkshopSessionAccess.AUTHENTICATED_ACCOUNT
+        // An author's own published items are a public read: the creator id only names whose profile is
+        // open and is never a credential, so this must not wait for the signed-in account session.
+        !creatorId.isNullOrBlank() -> WorkshopSessionAccess.PUBLIC
         sort == WorkshopSort.FRIENDS_FAVORITES || sort == WorkshopSort.FRIENDS_CREATED ->
             WorkshopSessionAccess.AUTHENTICATED_ACCOUNT
         else -> WorkshopSessionAccess.PUBLIC

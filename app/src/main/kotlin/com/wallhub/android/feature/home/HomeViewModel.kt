@@ -14,6 +14,8 @@ import androidx.lifecycle.viewModelScope
 import com.wallhub.android.R
 import com.wallhub.android.core.designsystem.localizedTitle
 import com.wallhub.android.core.model.AppPreferences
+import com.wallhub.android.core.model.AuthorFavoritesStatus
+import com.wallhub.android.core.model.AuthorFollowersStatus
 import com.wallhub.android.core.model.AccountWorkshopRepository
 import com.wallhub.android.core.model.DownloadEnqueueResult
 import com.wallhub.android.core.model.WorkshopDownloads
@@ -41,17 +43,24 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.TimeoutCancellationException
+import java.io.EOFException
+import java.io.IOException
+import java.net.ConnectException
+import java.net.SocketException
+import java.net.SocketTimeoutException
 import javax.inject.Inject
 
 @HiltViewModel
@@ -77,6 +86,18 @@ class HomeViewModel
             )
         private var loadJob: Job? = null
         private var requestVersion = 0L
+        private var authorFollowersRequestedId: Long? = null
+        private var authorFavoritesRequestedId: Long? = null
+        private var authorPersonaRequestedId: Long? = null
+
+        /**
+         * Demand-only entry gate: see [AuthorEntryHeaderGate]. The author destination's ViewModel
+         * knows its creatorId from the navigation argument at construction, so the header read
+         * starts there; the overlapping composition dispatch is suppressed exactly once so a fast
+         * first failure cannot re-trigger a duplicate read. Guards, refresh retries (direct load
+         * calls) and caching policies are unchanged.
+         */
+        private val authorEntryGate = AuthorEntryHeaderGate()
         private var preferencesInitialized = false
         private var currentPreferences = AppPreferences()
         private var filtersRestored = false
@@ -90,6 +111,10 @@ class HomeViewModel
         val effects: Flow<HomeEffect> = effectChannel.receiveAsFlow()
 
         init {
+            authorEntryGate.startIfAuthor(mutableState.value.creatorId) { steamId ->
+                loadAuthorPersona(steamId)
+                loadAuthorFollowers(steamId)
+            }
             viewModelScope.launch {
                 settingsRepository.preferences.collect { preferences ->
                     val previous = mutableState.value
@@ -213,14 +238,146 @@ class HomeViewModel
                 is HomeAction.ApplyFilters -> applyFilters(action.selection, action.exactPhrase)
                 is HomeAction.SelectViewMode -> setViewMode(action.viewMode)
                 HomeAction.ResetAndRefresh -> resetAndRefresh()
+                is HomeAction.LoadAuthorFollowers ->
+                    if (!authorEntryGate.consume(action.steamId)) loadAuthorFollowers(action.steamId)
+                is HomeAction.LoadAuthorFavorites -> loadAuthorFavorites(action.steamId)
+                is HomeAction.LoadAuthorPersona ->
+                    if (!authorEntryGate.consume(action.steamId)) loadAuthorPersona(action.steamId)
                 else -> return false
             }
             return true
         }
 
+        /** 作者页头部资料：进入页面解析一次昵称与头像，供头部直接展示。 */
+        private fun loadAuthorPersona(steamId: Long) {
+            if (authorPersonaRequestedId == steamId) return
+            authorPersonaRequestedId = steamId
+            // Sanitized diagnostics: which author the persona path was entered for and what the
+            // unified page read returned, so device evidence can separate dispatch, fetch and
+            // state-application failures without logging names, URLs or HTML.
+            runCatching { Log.i("WallHubAuthorPage", "author persona load steamId=$steamId") }
+            viewModelScope.launch {
+                val persona = workshopRepository.fetchAuthorPersona(steamId)
+                runCatching {
+                    Log.i(
+                        "WallHubAuthorPage",
+                        "author persona fetch steamId=$steamId resolved=${persona != null} " +
+                            "name=${persona?.name?.isNotBlank() == true} avatar=${persona?.avatarUrl != null}",
+                    )
+                }
+                if (persona == null) {
+                    // A failed read is not sticky: clearing the guard lets a later in-page refresh retry.
+                    if (authorPersonaRequestedId == steamId) authorPersonaRequestedId = null
+                    return@launch
+                }
+                mutableState.value =
+                    mutableState.value.copy(
+                        authorName = persona.name,
+                        authorAvatarUrl = persona.avatarUrl,
+                    )
+            }
+        }
+
+        /** 作者收藏读取一次即止；失败允许再次进入页签时重试，其余状态不重复请求。 */
+        private var authorFavoritesEpoch = 0L
+        private var authorFavoritesJob: Job? = null
+        private var authorFavoritesEnrichJob: Job? = null
+
+        /**
+         * Creator-context change boundary: cancel in-flight parse/enrich work and bump the
+         * generation so results of the previous creator can neither write back nor keep spending
+         * network. Plain refreshes keep the sticky completed policy: the creator does not change,
+         * so same-author in-flight work stays valid and is not cancelled.
+         */
+        private fun invalidateAuthorFavoritesWork() {
+            authorFavoritesJob?.cancel()
+            authorFavoritesEnrichJob?.cancel()
+            authorFavoritesJob = null
+            authorFavoritesEnrichJob = null
+            ++authorFavoritesEpoch
+        }
+
+        private val authorFavoritesLoader =
+            AuthorFavoritesLoader(
+                fetchParsed = { steamId -> workshopRepository.fetchAuthorFavoritesParsed(steamId) },
+                enrich = { items -> workshopRepository.enrichAuthorFavorites(items) },
+                currentCreatorId = { mutableState.value.creatorId },
+                isCurrentGeneration = { generation -> generation == authorFavoritesEpoch },
+                publishCards = { items, status ->
+                    mutableState.value =
+                        mutableState.value.copy(
+                            authorFavorites = items,
+                            authorFavoritesStatus = status,
+                        )
+                },
+                publishMerged = { merged ->
+                    mutableState.value = mutableState.value.copy(authorFavorites = merged)
+                },
+            )
+
+        private fun loadAuthorFavorites(steamId: Long) {
+            val current = mutableState.value
+            if (authorFavoritesRequestedId == steamId &&
+                current.authorFavoritesStatus != AuthorFavoritesStatus.FAILED
+            ) {
+                return
+            }
+            authorFavoritesRequestedId = steamId
+            // Every load invalidates in-flight parse/enrich results of a previous author or
+            // generation so stale results can never write back over newer state.
+            val epoch = ++authorFavoritesEpoch
+            authorFavoritesJob?.cancel()
+            authorFavoritesEnrichJob?.cancel()
+            mutableState.value =
+                current.copy(
+                    authorFavorites = emptyList(),
+                    authorFavoritesStatus = AuthorFavoritesStatus.LOADING,
+                )
+            authorFavoritesJob =
+                viewModelScope.launch {
+                    val cards = authorFavoritesLoader.parseAndPublish(steamId, epoch) ?: return@launch
+                    authorFavoritesEnrichJob =
+                        viewModelScope.launch {
+                            authorFavoritesLoader.enrichAndMerge(cards, steamId, epoch)
+                        }
+                }
+        }
+
+        /** 作者社区页读取一次即止；同一作者不重复请求，状态变化由结果驱动。 */
+        private fun loadAuthorFollowers(steamId: Long) {
+            if (authorFollowersRequestedId == steamId) return
+            authorFollowersRequestedId = steamId
+            viewModelScope.launch {
+                val outcome = workshopRepository.fetchAuthorFollowers(steamId)
+                val status =
+                    when {
+                        outcome.privateProfile -> AuthorFollowersStatus.PRIVATE
+                        outcome.followers != null -> AuthorFollowersStatus.AVAILABLE
+                        outcome.rateLimited -> AuthorFollowersStatus.RATE_LIMITED
+                        else -> AuthorFollowersStatus.UNAVAILABLE
+                    }
+                // Failed and rate-limited reads are not sticky: clearing the guard lets a later
+                // in-page refresh ask again. Available and private results stay as they are.
+                if (
+                    status == AuthorFollowersStatus.UNAVAILABLE ||
+                    status == AuthorFollowersStatus.RATE_LIMITED
+                ) {
+                    if (authorFollowersRequestedId == steamId) authorFollowersRequestedId = null
+                }
+                mutableState.value =
+                    mutableState.value.copy(
+                        authorFollowers = outcome.followers,
+                        authorFollowersStatus = status,
+                    )
+            }
+        }
+
         private fun handlePaginationAction(action: HomeAction): Boolean {
             when (action) {
-                HomeAction.Refresh -> refresh()
+                HomeAction.Refresh -> {
+                    refresh()
+                    retryFailedAuthorHeaderReads()
+                }
                 HomeAction.LoadNextPage -> loadNextPage()
                 is HomeAction.SelectPage -> selectPage(action.page)
                 else -> return false
@@ -234,6 +391,7 @@ class HomeViewModel
 
         private fun updateQuery(query: String) {
             val current = mutableState.value
+            invalidateAuthorFavoritesWork()
             if (unsubmittedQuery == null) unsubmittedQuery = current.query
             mutableState.value =
                 current.copy(
@@ -247,6 +405,7 @@ class HomeViewModel
         private fun submitSearch() {
             val current = mutableState.value
             unsubmittedQuery = null
+            invalidateAuthorFavoritesWork()
             mutableState.value = current.copy(creatorId = current.query.creatorIdOrNull())
             refreshAfterSearch()
         }
@@ -254,6 +413,7 @@ class HomeViewModel
         private fun restoreUnsubmittedQuery() {
             val restoredQuery = unsubmittedQuery ?: return
             unsubmittedQuery = null
+            invalidateAuthorFavoritesWork()
             mutableState.value =
                 mutableState.value.copy(
                     query = restoredQuery,
@@ -360,6 +520,13 @@ class HomeViewModel
             reloadFirstPage(scrollToTopOnSuccess = true)
         }
 
+        /** Author-page pull-to-refresh also retries header reads whose first attempt failed. */
+        private fun retryFailedAuthorHeaderReads() {
+            val steamId = mutableState.value.creatorId?.toLongOrNull() ?: return
+            loadAuthorPersona(steamId)
+            loadAuthorFollowers(steamId)
+        }
+
         private fun advanceRequestGeneration(): Long {
             loadJob?.cancel()
             val authorJobs = authorNameJobs.values.toList()
@@ -382,6 +549,7 @@ class HomeViewModel
 
         private fun resetAndRefresh() {
             unsubmittedQuery = null
+            invalidateAuthorFavoritesWork()
             mutableState.value = mutableState.value.resetForDefaultBrowse()
             refreshAfterSearch()
         }
@@ -570,29 +738,60 @@ class HomeViewModel
                             steamAccessRepository.awaitRouteDecision()
                         }
                         if (version != requestVersion) return@launch
-                        val response =
+                        val query =
+                            WorkshopBrowseQuery(
+                                page = page,
+                                pageSize = requestState.pageSize,
+                                searchText = requestState.query,
+                                creatorId = requestState.creatorId,
+                                tags = requestState.requiredTags + requestState.query.workshopDetailTagSearch(),
+                                types = requestState.selectedTypes,
+                                genres = requestState.selectedGenres.asEffectiveFilter(DEFAULT_HOME_GENRE_SELECTION),
+                                officialTags = requestState.selectedOfficialTags,
+                                excludedOfficialTags = requestState.selectedExcludedOfficialTags,
+                                resolutions = requestState.selectedResolutions.asEffectiveFilter(DEFAULT_HOME_RESOLUTION_SELECTION),
+                                ratings = requestState.selectedRatings,
+                                days = requestState.days,
+                                exactPhrase = requestState.exactPhrase,
+                                sort = requestState.sort,
+                                allowNsfw = requestState.matureContentEnabled,
+                            )
+                        suspend fun browseOnce(): WorkshopPage =
                             withTimeout(
                                 if (!append && requestState.items.isEmpty()) HOME_INITIAL_LOAD_TIMEOUT_MS else Long.MAX_VALUE,
                             ) {
-                                workshopRepository.browse(
-                                WorkshopBrowseQuery(
-                                    page = page,
-                                    pageSize = requestState.pageSize,
-                                    searchText = requestState.query,
-                                    creatorId = requestState.creatorId,
-                                    tags = requestState.requiredTags + requestState.query.workshopDetailTagSearch(),
-                                    types = requestState.selectedTypes,
-                                    genres = requestState.selectedGenres.asEffectiveFilter(DEFAULT_HOME_GENRE_SELECTION),
-                                    officialTags = requestState.selectedOfficialTags,
-                                    excludedOfficialTags = requestState.selectedExcludedOfficialTags,
-                                    resolutions = requestState.selectedResolutions.asEffectiveFilter(DEFAULT_HOME_RESOLUTION_SELECTION),
-                                    ratings = requestState.selectedRatings,
-                                    days = requestState.days,
-                                    exactPhrase = requestState.exactPhrase,
-                                    sort = requestState.sort,
-                                    allowNsfw = requestState.matureContentEnabled,
-                                ),
-                            )
+                                workshopRepository.browse(query)
+                            }
+                        // Bounded auto-recovery for the author entry's first load (device evidence
+                        // 0.9.89: a transient lane failure inside the retry window ended in the error
+                        // state and needed a manual tap). One extra attempt after a short delay, same
+                        // requestVersion, transport-class failures only; ownership, HTTP-semantic and
+                        // non-initial loads keep failing closed, and the error state still converges.
+                        val authorInitialLoad =
+                            !append && requestState.items.isEmpty() && requestState.creatorId != null
+                        val response =
+                            if (authorInitialLoad) {
+                                try {
+                                    browseOnce()
+                                } catch (error: IOException) {
+                                    if (version != requestVersion || !isTransientTransportFailure(error)) throw error
+                                    Log.i(HOME_LOG_TAG, "author initial browse transient failure auto-retrying once")
+                                    delay(AUTHOR_INITIAL_BROWSE_RETRY_DELAY_MS)
+                                    if (version != requestVersion) return@launch
+                                    browseOnce()
+                                } catch (error: TimeoutCancellationException) {
+                                    // The per-attempt deadline expired on a silent lane (transport
+                                    // class), not the load's own coroutine being cancelled: job
+                                    // cancellation leaves the context inactive and a superseded load
+                                    // fails the version check, so neither retries.
+                                    if (version != requestVersion || !coroutineContext.isActive) throw error
+                                    Log.i(HOME_LOG_TAG, "author initial browse attempt deadline expired auto-retrying once")
+                                    delay(AUTHOR_INITIAL_BROWSE_RETRY_DELAY_MS)
+                                    if (version != requestVersion) return@launch
+                                    browseOnce()
+                                }
+                            } else {
+                                browseOnce()
                             }
                         if (version != requestVersion) return@launch
                         val mergedState =
@@ -611,7 +810,7 @@ class HomeViewModel
                                 ?.let { SystemClock.elapsedRealtime() }
                         val completedState = updateFirstContentCompletion(
                             mergedState.copy(firstContentVisibleAtElapsedMs = visibleAt),
-                        )
+                        ).withCurrentAuthorHeader(mutableState.value)
                         mutableState.value =
                             if (scrollToTopOnSuccess) {
                                 completedState.copy(successfulSearchToken = requestState.successfulSearchToken + 1L)
@@ -629,7 +828,7 @@ class HomeViewModel
                                 isPageLoading = false,
                                 error = null,
                                 errorRes = R.string.home_unable_to_load_workshop,
-                            )
+                            ).withCurrentAuthorHeader(mutableState.value)
                     } catch (error: CancellationException) {
                         throw error
                     } catch (error: Throwable) {
@@ -642,11 +841,26 @@ class HomeViewModel
                                 isPageLoading = false,
                                 error = null,
                                 errorRes = R.string.home_unable_to_load_workshop,
-                            )
+                            ).withCurrentAuthorHeader(mutableState.value)
                     }
                 }
         }
     }
+
+/**
+ * The workshop browse commit is built from the snapshot captured when the request started, so
+ * author-header and favorites writes that land during the request would be clobbered by the
+ * success/timeout/error assignments. Rebase those fields from the live state so the browse
+ * commit only carries workshop-loading fields forward.
+ */
+internal fun HomeUiState.withCurrentAuthorHeader(live: HomeUiState): HomeUiState = copy(
+    authorName = live.authorName,
+    authorAvatarUrl = live.authorAvatarUrl,
+    authorFollowers = live.authorFollowers,
+    authorFollowersStatus = live.authorFollowersStatus,
+    authorFavorites = live.authorFavorites,
+    authorFavoritesStatus = live.authorFavoritesStatus,
+)
 
 internal fun HomeUiState.commitHomePageIfCurrent(
     expectedVersion: Long,
@@ -695,6 +909,9 @@ internal fun HomeAction.immediateEffect(): HomeEffect? =
         is HomeAction.OpenDetail -> HomeEffect.OpenDetail(workshopId)
         is HomeAction.SearchAuthor -> HomeEffect.SearchAuthor(creator)
         is HomeAction.CopyText -> HomeEffect.CopyText(text, messageRes)
+        is HomeAction.LoadAuthorFollowers -> null
+        is HomeAction.LoadAuthorFavorites -> null
+        is HomeAction.LoadAuthorPersona -> null
         is HomeAction.OpenSteam -> HomeEffect.OpenSteam(workshopId)
         is HomeAction.LegacyStoragePermissionResult -> null
         is HomeAction.SetSubscribed -> null
@@ -742,4 +959,20 @@ private fun Int.nextPageOrLast(): Int = if (this < Int.MAX_VALUE) this + 1 else 
 /** The log tag the home flow writes its own stages under, so one filter reads the whole load. */
 private const val HOME_LOG_TAG = "WallHubHome"
 private const val HOME_INITIAL_LOAD_TIMEOUT_MS = 8_000L
+
+/** Short, bounded delay before the author entry's single automatic browse retry. */
+private const val AUTHOR_INITIAL_BROWSE_RETRY_DELAY_MS = 1_500L
+
+/**
+ * Transport-class failures only: connect timeouts, silent closes and socket resets. HTTP-semantic
+ * IOExceptions (non-2xx responses) carry no such cause and stay fail-closed, as do ownership
+ * verification errors, which are not IOExceptions at all.
+ */
+internal fun isTransientTransportFailure(error: Throwable): Boolean =
+    generateSequence<Throwable>(error) { it.cause }.take(10).any {
+        it is SocketTimeoutException ||
+            it is EOFException ||
+            it is ConnectException ||
+            it is SocketException
+    }
 private const val PERSONA_COMPLETION_TIMEOUT_MS = 5_000L

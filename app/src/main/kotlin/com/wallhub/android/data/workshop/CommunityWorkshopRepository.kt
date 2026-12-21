@@ -1,7 +1,13 @@
 package com.wallhub.android.data.workshop
 
+import android.content.Context
 import android.net.Uri
 import android.util.Log
+import dagger.hilt.android.qualifiers.ApplicationContext
+import com.wallhub.android.core.model.AuthorFavoritesResult
+import com.wallhub.android.core.model.AuthorFavoritesParsedResult
+import com.wallhub.android.core.model.AuthorPersona
+import com.wallhub.android.core.model.AuthorFollowersOutcome
 import com.wallhub.android.core.model.CmPublicDetailResult
 import com.wallhub.android.core.model.FavoriteState
 import com.wallhub.android.core.model.SettingsRepository
@@ -10,17 +16,25 @@ import com.wallhub.android.core.model.SubscriptionState
 import com.wallhub.android.core.model.SteamWorkshopDataSource
 import com.wallhub.android.core.model.WorkshopAuthorPlaceholder
 import com.wallhub.android.core.model.WorkshopBrowseQuery
+import com.wallhub.android.data.steam.AuthorWorkshopPageReader
+import com.wallhub.android.core.model.WALLPAPER_ENGINE_APP_ID
+import com.wallhub.android.data.steam.AuthorAttributionViolationException
 import com.wallhub.android.core.model.WorkshopComment
 import com.wallhub.android.core.model.WorkshopCommentPage
 import com.wallhub.android.core.model.WorkshopDetail
 import com.wallhub.android.core.model.WorkshopPage
 import com.wallhub.android.core.model.WorkshopRepository
 import com.wallhub.android.core.model.WorkshopSort
+import com.wallhub.android.core.model.steamSearchText
+import com.wallhub.android.core.model.WorkshopFilterCatalog
+import com.wallhub.android.core.model.WorkshopRating
 import com.wallhub.android.core.model.WorkshopSummary
+import com.wallhub.android.core.model.WorkshopType
 import com.wallhub.android.core.model.matchesSteamWallpaper
 import com.wallhub.android.core.model.workshopSearchIdOrNull
 import com.wallhub.android.core.model.workshopAuthorSearchOrNull
 import com.wallhub.android.data.downloads.readBytesBounded
+import com.wallhub.android.data.steam.SteamWebCookieSource
 import com.wallhub.android.data.steamaccess.SteamHttpClientFactory
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -39,6 +53,7 @@ import okhttp3.Request
 import okhttp3.Response
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
@@ -53,12 +68,19 @@ class CommunityWorkshopRepository internal constructor(
     private val client: OkHttpClient,
     private val anonymousReadClient: OkHttpClient = client,
     detailCallTimeoutMs: Long = COMMUNITY_DETAIL_CALL_TIMEOUT_MS,
+    private val webCookieSource: SteamWebCookieSource? = null,
+    private val personaCacheContext: Context? = null,
+    // Production stays pinned to the real Community host; the seam exists only so plain-JVM
+    // regressions can exercise the author fallback against a local mock origin.
+    private val communityBaseUrl: String = "https://steamcommunity.com",
 ) : WorkshopRepository {
     @Inject
     constructor(
         settingsRepository: SettingsRepository,
         unifiedWorkshopRepository: SteamUnifiedWorkshopRepository,
         clientFactory: SteamHttpClientFactory,
+        webCookieSource: SteamWebCookieSource,
+        @ApplicationContext personaCacheContext: Context,
     ) : this(
         settingsRepository = settingsRepository,
         unifiedWorkshopRepository = unifiedWorkshopRepository,
@@ -76,6 +98,8 @@ class CommunityWorkshopRepository internal constructor(
                 .readTimeout(30, TimeUnit.SECONDS)
                 .callTimeout(45, TimeUnit.SECONDS)
                 .build(),
+        webCookieSource = webCookieSource,
+        personaCacheContext = personaCacheContext,
     )
 
         private val commentsClient =
@@ -166,6 +190,413 @@ class CommunityWorkshopRepository internal constructor(
             }
         }
 
+        override suspend fun fetchAuthorFollowers(steamId: Long): AuthorFollowersOutcome =
+            withContext(Dispatchers.IO) {
+                // Same single page read as the persona: the follower number comes from the
+                // author's workshop-files page, never from a second endpoint.
+                val page = AuthorWorkshopPageReader.fetch(anonymousReadClient, steamId)
+                when {
+                    page.privateProfile -> AuthorFollowersOutcome(privateProfile = true)
+                    page.followers != null -> AuthorFollowersOutcome(followers = page.followers)
+                    page.rateLimited -> AuthorFollowersOutcome(rateLimited = true)
+                    else -> AuthorFollowersOutcome()
+                }
+            }
+
+        /** 作者收藏是公开匿名读：收藏过滤页在作者公开收藏时任何访客可读；带会话 cookie 反而
+         *  失去已验证的 web 别名资格（设备证据 0.9.80：aliases=0 只在被投毒的原主机答案上竞争，
+         *  最终连接超时），因此此处故意不带 cookie。 */
+        override suspend fun fetchAuthorFavorites(steamId: Long): AuthorFavoritesResult {
+            val parsed = fetchAuthorFavoritesParsed(steamId)
+            if (parsed.needsLogin || parsed.failed || parsed.items.isEmpty()) return AuthorFavoritesResult(items = parsed.items, needsLogin = parsed.needsLogin, failed = parsed.failed)
+            return AuthorFavoritesResult(items = enrichAuthorFavorites(parsed.items))
+        }
+
+        /** Card-only read: network plus parse, without the detail enrichment batches. */
+        override suspend fun fetchAuthorFavoritesParsed(steamId: Long): AuthorFavoritesParsedResult =
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val html =
+                        get(
+                            "$communityBaseUrl/profiles/$steamId/myworkshopfiles/?appid=431960&browsesort=myfavorites&browsefilter=myfavorites&p=1&numperpage=100",
+                            anonymousReadClient,
+                        )
+                    // The applied-favorites filter marker proves the response is the favorites view.
+                    // Without it Steam served the author's public items (private favorites) or a
+                    // shell, and those rows must never be published as favorites.
+                    if (!html.contains(FAVORITES_FILTER_APPLIED_MARKER)) {
+                        return@runCatching AuthorFavoritesParsedResult(failed = true)
+                    }
+                    AuthorFavoritesParsedResult(items = parseAuthorFavorites(html, steamId))
+                }.getOrElse { AuthorFavoritesParsedResult(failed = true) }
+            }
+
+        /** Detail enrichment merged by id; order of the incoming cards is preserved by the caller. */
+        override suspend fun enrichAuthorFavorites(items: List<WorkshopSummary>): List<WorkshopSummary> =
+            withContext(Dispatchers.IO) {
+                val steamApiKey = settingsRepository.preferences.first().steamApiKey.trim()
+                // The bounded public-detail client caps a dead api lane at its short call deadline:
+                // the page-gating enrichment must not hold the loader for the main client's 45s.
+                enrichFavorites(items, steamApiKey, publicDetailClient)
+            }
+
+        /** 头部玩家资料：先走带缓存的 Web API 玩家摘要，取不到名字再回退社区主页名。 */
+        override suspend fun fetchAuthorPersona(steamId: Long): AuthorPersona? =
+            withContext(Dispatchers.IO) {
+                val cached = readCachedAuthorPersona(steamId)
+                // Only an entry that already carries the avatar short-circuits the chain: a name-only
+                // entry (written by the feed/detail fallbacks) stays a last-resort fallback instead of
+                // locking the avatar out for the whole cache TTL.
+                if (cached != null && !cached.avatarUrl.isNullOrBlank()) return@withContext cached
+                // Unified author-page read: one myworkshopfiles request feeds name+avatar+followers.
+                // Per product decision the three author-header fields come ONLY from this page; a
+                // failed page read degrades to the disk cache (or renders unavailable), never to
+                // other sources.
+                val page = AuthorWorkshopPageReader.fetch(anonymousReadClient, steamId)
+                val resolved = page.name?.takeIf(String::isNotBlank)?.let { AuthorPersona(it, page.avatarUrl) }
+                runCatching {
+                    // Logging must never break the read; unit-test JVMs lack the native Log binding.
+                    Log.i(
+                        LOG_TAG,
+                        "author persona steamId=$steamId cacheHit=${cached != null} " +
+                            "source=page resolved=${resolved != null} avatar=${resolved?.avatarUrl != null}",
+                    )
+                }
+                if (resolved != null) cacheAuthorPersona(steamId, resolved)
+                // Page read failed: keep serving the cached name so the header still renders.
+                resolved ?: cached
+            }
+
+        /** 玩家资料落盘缓存：详情/行内富化已解析出的名字与头像在此复用，作者页零请求首显；长 TTL 覆盖重启与限流窗口。 */
+        private fun readCachedAuthorPersona(steamId: Long): AuthorPersona? {
+            val context = personaCacheContext ?: return null
+            return runCatching {
+                val file = File(context.filesDir, AUTHOR_PERSONA_CACHE_FILE)
+                if (!file.exists()) return@runCatching null
+                val entry = JSONObject(file.readText()).optJSONObject(steamId.toString()) ?: return@runCatching null
+                val name = entry.optString("name")
+                if (name.isBlank()) return@runCatching null
+                if (System.currentTimeMillis() - entry.optLong("cachedAt") > AUTHOR_PERSONA_CACHE_TTL_MILLIS) {
+                    return@runCatching null
+                }
+                AuthorPersona(name, entry.optString("avatarUrl").takeIf { it.isNotBlank() })
+            }.getOrNull()
+        }
+
+        private fun cacheAuthorPersona(steamId: Long, persona: AuthorPersona) {
+            val context = personaCacheContext ?: return
+            if (steamId <= 0L || persona.name.isBlank()) return
+            runCatching {
+                val file = File(context.filesDir, AUTHOR_PERSONA_CACHE_FILE)
+                val root = if (file.exists()) JSONObject(file.readText()) else JSONObject()
+                val previous = root.optJSONObject(steamId.toString())
+                val avatarUrl = persona.avatarUrl ?: previous?.optString("avatarUrl")?.takeIf { it.isNotBlank() }
+                root.put(
+                    steamId.toString(),
+                    JSONObject().apply {
+                        put("name", persona.name)
+                        put("avatarUrl", avatarUrl.orEmpty())
+                        put("cachedAt", System.currentTimeMillis())
+                    },
+                )
+                file.writeText(root.toString())
+            }
+        }
+
+        /** 收藏过滤页卡片不含统计：复用首页补全所用的批量详情通道填订阅/收藏/体积与规范封面。 */
+        private fun enrichFavorites(
+            items: List<WorkshopSummary>,
+            steamApiKey: String,
+            requestClient: OkHttpClient = client,
+        ): List<WorkshopSummary> {
+            if (items.isEmpty()) return items
+            // The legacy detail endpoint is keyless: a blank key still gets the batches, with the
+            // key header attached only when one is configured, so cards never stay stat-less for
+            // the lack of a key.
+            val details =
+                items
+                    .map { it.id }
+                    .chunked(25)
+                    .flatMap { batch ->
+                        runCatching { getPublishedFileDetails(batch, steamApiKey, requestClient) }.getOrDefault(emptyList())
+                    }
+            if (details.isEmpty()) return items
+            val byId = details.associateBy { it.summary.id }
+            return items.map { item ->
+                val summary = byId[item.id]?.summary ?: return@map item
+                item.copy(
+                    subscriptions = summary.subscriptions ?: item.subscriptions,
+                    favorites = summary.favorites ?: item.favorites,
+                    fileSizeBytes = summary.fileSizeBytes ?: item.fileSizeBytes,
+                    previewUrl = summary.previewUrl ?: item.previewUrl,
+                    updatedAt = summary.updatedAt ?: item.updatedAt,
+                    type = if (summary.type != WorkshopType.UNKNOWN) summary.type else item.type,
+                )
+            }
+        }
+
+        private fun parseAuthorFavorites(
+            html: String,
+            steamId: Long,
+            limit: Int = 100,
+        ): List<WorkshopSummary> {
+            // Card-scoped single pass: one scan of the id occurrences, then each card is resolved
+            // inside its own window (up to the next id occurrence). This keeps document order and
+            // de-duplication, never leaks a cover across card boundaries (a card without a preview
+            // image yields no cover instead of the next card's), and stays faithful to the real
+            // legacy markup (attribute order inside each matched pattern follows the corpus).
+            val idRegex = Regex("data-publishedfileid=\"(\\d+)\"")
+            // The title pattern keeps the id equality from the legacy contract: a row whose
+            // item_link id disagrees with its data-publishedfileid yields no title (and is
+            // skipped), exactly as the repeated-scan parser did.
+            val titlePattern = Regex("filedetails/\\?id=(\\d+)\" class=\"item_link\"><div class=\"workshopItemTitle[^>]*>([^<]+)<").toPattern()
+            val coverPattern = Regex("workshopItemPreviewImage[^>]*src=\"([^\"]+)\"").toPattern()
+            val seen = HashSet<Long>()
+            val occurrences = ArrayList<Pair<Long, Int>>()
+            val cards = ArrayList<Pair<Long, Int>>()
+            idRegex.findAll(html).forEach { match ->
+                val id = match.groupValues[1].toLong()
+                occurrences += id to match.range.first
+                if (seen.add(id) && cards.size < limit) cards += id to match.range.first
+            }
+            val rows = ArrayList<WorkshopSummary>(cards.size)
+            var occurrenceCursor = 0
+            for (index in cards.indices) {
+                val (id, start) = cards[index]
+                while (occurrenceCursor < occurrences.size && occurrences[occurrenceCursor].second <= start) {
+                    occurrenceCursor++
+                }
+                val end = occurrences.getOrNull(occurrenceCursor)?.second ?: html.length
+                // Region-bounded matchers keep the scan inside the card window itself.
+                val titleMatcher = titlePattern.matcher(html).region(start, end)
+                // Duplicate or unrelated id occurrences (a stray marker outside a row) leave the
+                // window title-less; fall back to the id-equal title elsewhere so such rows are
+                // not lost, while a genuinely id-mismatched row still yields no title and is
+                // skipped exactly as the legacy contract did.
+                var foundStart = -1
+                var foundTitle: String? = null
+                var inWindowTitle = false
+                while (titleMatcher.find()) {
+                    if (titleMatcher.group(1) == id.toString()) {
+                        inWindowTitle = true
+                        foundStart = titleMatcher.start()
+                        foundTitle = titleMatcher.group(2)
+                        break
+                    }
+                }
+                if (!inWindowTitle) {
+                    val fallback = titlePattern.matcher(html)
+                    while (fallback.find()) {
+                        if (fallback.group(1) == id.toString()) {
+                            foundStart = fallback.start()
+                            foundTitle = fallback.group(2)
+                            break
+                        }
+                    }
+                }
+                val title = foundTitle?.trim().orEmpty()
+                if (title.isBlank()) continue
+                val coverWindowEnd =
+                    if (!inWindowTitle && foundTitle != null) {
+                        occurrences.firstOrNull { it.second > foundStart }?.second ?: html.length
+                    } else {
+                        end
+                    }
+                val coverWindowStart =
+                    if (!inWindowTitle && foundTitle != null) {
+                        occurrences.lastOrNull { it.second < foundStart }?.second ?: start
+                    } else {
+                        start
+                    }
+                val coverMatcher = coverPattern.matcher(html).region(coverWindowStart, coverWindowEnd)
+                val cover = if (coverMatcher.find()) coverMatcher.group(1) else null
+                rows += WorkshopSummary(
+                    id = id,
+                    title = title,
+                    previewUrl = cover,
+                    author = "",
+                    creatorId = steamId.toString(),
+                )
+            }
+            return rows
+        }
+
+        /**
+         * The author page cannot express partial genre/resolution narrowing. The home layer
+         * states a full selection as the empty set, so empty and the literal full catalog both
+         * mean "no narrowing" and pass; anything partial fails closed. The check runs on the
+         * pre-normalization selection because normalization can drop unknown tags and mask a
+         * narrowing as an empty selection.
+         */
+        private fun requireExpressibleContentSelection(query: WorkshopBrowseQuery) {
+            val fullGenres = WorkshopFilterCatalog.genres.toSet()
+            val fullResolutions = WorkshopFilterCatalog.resolutions.toSet()
+            val genresNoNarrowing = query.genres.isEmpty() || query.genres == fullGenres
+            val resolutionsNoNarrowing =
+                query.resolutions.isEmpty() || query.resolutions == fullResolutions
+            if (!genresNoNarrowing || !resolutionsNoNarrowing) {
+                error("author workshop fallback does not support the requested content filters")
+            }
+        }
+
+        /**
+         * Community fallback for the author-attribution mismatch route: the author's own
+         * myworkshopfiles page, parsed with the existing legacy row parser. Rows stay tied to the
+         * owner page (the request URL carries the SteamID and the response must still carry the
+         * ":: Workshop Items" title marker), item ids come only from the row's own
+         * data-publishedfileid/item_link pair, and pagination follows the pagebtn marker. Content
+         * filters other than paging are not expressible on this page and stay unapplied here.
+         */
+        private fun browseAuthorFilesViaCommunity(
+            normalizedQuery: WorkshopBrowseQuery,
+            steamId: Long,
+        ): WorkshopPage {
+            // The violation carries the SteamID the SDK was asked about; it must be the same one
+            // the query names, otherwise the route is not this author's mismatch at all.
+            val queryCreatorId = normalizedQuery.creatorId?.toLongOrNull()
+            if (queryCreatorId == null || queryCreatorId != steamId) {
+                error("author workshop fallback target does not match the query creator")
+            }
+            // The author's own myworkshopfiles page orders by creation time only, which is also
+            // what the product's author entry asks for (its sort is MOST_RECENT), so that sort is
+            // answered faithfully with the page's own sortmethod=creationorder; every other sort
+            // fails closed instead of silently reordering.
+            if (normalizedQuery.sort != WorkshopSort.MOST_RECENT) {
+                error("author workshop fallback does not support the requested sort")
+            }
+            // Content policy: the anonymous legacy markup carries no per-row content-rating
+            // metadata, but the page's own filter form states its rating dimension as required
+            // tags (the filter selects offer the rating tag names under requiredtags[]), so a
+            // single rating selection is enforced server-side by passing that tag, and "allow
+            // all" passes nothing. Any other selection cannot be expressed and fails closed
+            // instead of silently bypassing the safety gate.
+            val ratingParameter =
+                when (normalizedQuery.ratings) {
+                    setOf(WorkshopRating.ALL) -> null
+                    setOf(WorkshopRating.EVERYONE) -> "Everyone"
+                    setOf(WorkshopRating.QUESTIONABLE) -> "Questionable"
+                    setOf(WorkshopRating.MATURE) -> "Mature"
+                    else -> error("author workshop fallback cannot enforce the content rating selection")
+                }
+            // The author's page carries no other content-filter dimension: full genre/resolution
+            // selections mean "no narrowing" and pass, any narrowing or explicit narrowing filter
+            // fails closed instead of silently serving the unfiltered page. Days and language are
+            // not content-omitting dimensions here (the SDK author read ignores both as well).
+            // The home layer represents a full genre/resolution selection as the empty set (no
+            // narrowing), so both the empty set and the literal full catalog mean "no narrowing"
+            // and pass; any partial narrowing still fails closed.
+            val fullGenres = WorkshopFilterCatalog.genres.toSet()
+            val fullResolutions = WorkshopFilterCatalog.resolutions.toSet()
+            val genresNoNarrowing =
+                normalizedQuery.genres.isEmpty() || normalizedQuery.genres == fullGenres
+            val resolutionsNoNarrowing =
+                normalizedQuery.resolutions.isEmpty() || normalizedQuery.resolutions == fullResolutions
+            val unsupportedFilter =
+                normalizedQuery.steamSearchText().isNotBlank() ||
+                    normalizedQuery.type != null ||
+                    normalizedQuery.types.isNotEmpty() ||
+                    normalizedQuery.tags.isNotEmpty() ||
+                    normalizedQuery.excludedTags.isNotEmpty() ||
+                    normalizedQuery.officialTags.isNotEmpty() ||
+                    normalizedQuery.excludedOfficialTags.isNotEmpty() ||
+                    normalizedQuery.requiredTagGroups.isNotEmpty() ||
+                    !genresNoNarrowing ||
+                    !resolutionsNoNarrowing ||
+                    normalizedQuery.createdAfterEpochSeconds != null ||
+                    normalizedQuery.createdBeforeEpochSeconds != null ||
+                    normalizedQuery.mobileCompatibleOnly
+            if (unsupportedFilter) {
+                error("author workshop fallback does not support the requested content filters")
+            }
+            val requiredTags = ratingParameter?.let { "&requiredtags[]=$it" }.orEmpty()
+            val url =
+                "$communityBaseUrl/profiles/$steamId/myworkshopfiles/?appid=$WALLPAPER_ENGINE_APP_ID&p=${normalizedQuery.page}&sortmethod=creationorder$requiredTags"
+            // The author's own workshop-files page is a public anonymous read: attaching the session
+            // cookie would make the request credential-carrying, which the alias-upstream gate
+            // deliberately refuses (device evidence 0.9.79: the credential-carrying author browse
+            // lost alias eligibility and was raced on poisoned original-host answers only, ending in
+            // a silently closed connection). Owner proof is unchanged: final-URL numeric path plus
+            // the vanity profile's embedded steamid.
+            // A single fresh-call retry on a lane IOException (device evidence 0.9.87: both
+            // pre-response attempts died inside one shared Call deadline — a 4s connect timeout on
+            // one alias plus a silent close on the other). A second Call gets a fresh deadline and
+            // the bridge's failed-address feedback picks the remaining candidates.
+            val (body, finalUrl) =
+                try {
+                    getWithFinalUrl(url, anonymousReadClient)
+                } catch (error: IOException) {
+                    getWithFinalUrl(url, anonymousReadClient)
+                }
+            // Owner proof: the retained anonymous workshop-files markup embeds no SteamID anywhere
+            // (only the page title names the owner), so the numeric profile segment is proven by the
+            // final response URL, plus the workshop-files title marker proving the response is that
+            // page and not a redirect or error shell. A vanity redirect is proven by the public author
+            // profile's embedded owner steamid (same-origin, credential-free, query-free fetch);
+            // anything else fails closed.
+            val profileHtml = vanityProfileHtml(finalUrl, url, anonymousReadClient)
+            val numericPathVerified = authorFilesOwnerUrlVerified(finalUrl, url, steamId)
+            val vanityPath =
+                VANITY_WORKSHOP_PATH.matches(
+                    runCatching { java.net.URI(finalUrl).path }.getOrNull().orEmpty(),
+                )
+            val ownerMatch = profileHtml != null && profileOwnerSteamId(profileHtml) == steamId
+            // Page-identity marker, locale-independent: the English title is one proof, but the
+            // zh-CN Accept-Language localizes it away (device evidence 0.9.79: the vanity page
+            // answered with a localized title), so the legacy browse container or any rendered
+            // item row proves the response is that page and not an error shell.
+            val pageMarker =
+                body.contains(":: Workshop Items") ||
+                    body.contains("workshopBrowseItems") ||
+                    body.contains("data-publishedfileid=")
+            val ownerVerified = authorOwnerVerified(finalUrl, url, steamId, profileHtml) && pageMarker
+            // Sanitized sub-branch evidence for device diagnosis: booleans only, never URLs, HTML
+            // or titles. Wrapped so a JVM test without the native Log binding cannot turn the
+            // diagnostic into the failure it reports on.
+            if (!ownerVerified) {
+                runCatching {
+                    Log.w(
+                        LOG_TAG,
+                        "author owner check id=$steamId numericPath=$numericPathVerified " +
+                            "vanityPath=$vanityPath profileHtml=${profileHtml != null} " +
+                            "ownerMatch=$ownerMatch pageMarker=$pageMarker",
+                    )
+                }
+                error("author workshop fallback unavailable: page owner unverified")
+            }
+            // No client-side truncation: the remote page is answered with its own page size, and
+            // cutting it before asking for the next remote page would omit works in between.
+            // The legacy page markup carries no per-row stats, so the parsed cards are merged
+            // with the same keyless public detail batches the home and favorites lanes use;
+            // a failed batch leaves the placeholders rather than dropping the row. The bounded
+            // client keeps a dead api lane from holding this page's loader for the main client's
+            // 45s deadline (device evidence 0.9.88: spinner persisted while the enrichment lane
+            // dialled dead candidates; placeholders render the moment the batch gives up).
+            val items =
+                enrichFavorites(
+                    parseAuthorFavorites(body, steamId, limit = Int.MAX_VALUE)
+                        .map { it.copy(title = unescapeHtmlEntities(it.title)) },
+                    steamApiKey = "",
+                    requestClient = publicDetailClient,
+                )
+            val hasNextPage =
+                Regex("href=\"[^\"]*[?&]p=${normalizedQuery.page + 1}\"").containsMatchIn(body)
+            return WorkshopPage(
+                items = items,
+                page = normalizedQuery.page,
+                hasNextPage = hasNextPage,
+                totalCount = null,
+                totalPages = null,
+            )
+        }
+
+        private fun unescapeHtmlEntities(text: String): String =
+            text
+                .replace("&amp;", "&")
+                .replace("&lt;", "<")
+                .replace("&gt;", ">")
+                .replace("&quot;", "\"")
+                .replace("&#39;", "'")
+
         override suspend fun browse(query: WorkshopBrowseQuery): WorkshopPage =
             withContext(Dispatchers.IO) {
                 val normalizedQuery = query.normalized()
@@ -177,8 +608,36 @@ class CommunityWorkshopRepository internal constructor(
                     normalizedQuery.sort == WorkshopSort.FRIENDS_FAVORITES ||
                     normalizedQuery.sort == WorkshopSort.FRIENDS_CREATED
                 ) {
-                    return@withContext unifiedWorkshopRepository.browsePublic(normalizedQuery)
-                        ?: error("A signed-in Steam session is required for this Workshop query")
+                    // Authoritative narrowing gate on the pre-normalization selection: the home
+                    // layer states a full genre/resolution selection as the empty set, so empty
+                    // and the literal full catalog mean "no narrowing"; any partial narrowing is
+                    // not expressible on the author page and fails closed. The normalized check
+                    // inside the fallback stays as defense.
+                    if (normalizedQuery.creatorId != null) requireExpressibleContentSelection(query)
+                    val sdkPage =
+                        try {
+                            unifiedWorkshopRepository.browsePublic(normalizedQuery)
+                        } catch (violation: AuthorAttributionViolationException) {
+                            // Author-attribution mismatch only: fall back to the author's own
+                            // myworkshopfiles page (same SteamID, anonymous read). Login errors and
+                            // friends/other listings never reach this branch.
+                            if (normalizedQuery.creatorId == null) throw violation
+                            browseAuthorFilesViaCommunity(normalizedQuery, violation.authorSteamId)
+                        }
+                    if (sdkPage != null) return@withContext sdkPage
+                    // Null means the CM lane could not serve this query at all (no session, RPC or
+                    // operation unavailable — device evidence 0.9.79: the SDK build cannot serve
+                    // author item reads at all). An author's public list does not need that lane:
+                    // the author's own page answers the same read anonymously, so the same
+                    // fallback serves it. Friends listings genuinely require the signed-in session
+                    // and keep the login error.
+                    if (normalizedQuery.creatorId == null) {
+                        error("A signed-in Steam session is required for this Workshop query")
+                    }
+                    return@withContext browseAuthorFilesViaCommunity(
+                        normalizedQuery,
+                        normalizedQuery.creatorId.toLong(),
+                    )
                 }
                 require(
                     preferences.steamWorkshopDataSource != SteamWorkshopDataSource.COMMUNITY_HTML ||
@@ -568,6 +1027,8 @@ class CommunityWorkshopRepository internal constructor(
                         if (name.isNullOrBlank()) {
                             item
                         } else {
+                            val authorId = item.creatorId?.toLongOrNull() ?: 0L
+                            cacheAuthorPersona(authorId, AuthorPersona(name, null))
                             item.copy(author = name, authorPlaceholder = WorkshopAuthorPlaceholder.NONE)
                         }
                     },
@@ -586,6 +1047,7 @@ class CommunityWorkshopRepository internal constructor(
             // the name comes from the same source the item came from.
             val name = profile?.displayName ?: loadCommunityAuthorName(creatorId.toLongOrNull() ?: 0L)
             if (name.isNullOrBlank()) return detail
+            cacheAuthorPersona(creatorId.toLongOrNull() ?: 0L, AuthorPersona(name, profile?.avatarUrl))
             return detail.copy(
                 summary =
                     detail.summary.copy(
@@ -724,11 +1186,20 @@ class CommunityWorkshopRepository internal constructor(
             return cachedProfiles
         }
 
-        private fun browseViaCommunity(normalizedQuery: WorkshopBrowseQuery): WorkshopPage =
-            parseCommunityHtmlBrowse(
-                get(buildBrowseUrl(normalizedQuery), anonymousReadClient),
+        private fun browseViaCommunity(normalizedQuery: WorkshopBrowseQuery): WorkshopPage {
+            // Public listings stay credential-free unless the query opts into mature content, which
+            // Steam serves only behind the signed-in web session. A session cookie also disqualifies
+            // the read from the authority-separated anti-blocking route - the only egress that works
+            // on networks that poison the community origin - so attaching it to an ordinary listing
+            // silently removes the working route and races the read on polluted addresses only
+            // (device evidence 0.9.80). Null keeps every ordinary read anonymous.
+            val webCookie =
+                communityBrowseSessionCookie(webCookieSource?.currentSteamLoginSecure(), normalizedQuery.allowNsfw)
+            return parseCommunityHtmlBrowse(
+                get(buildBrowseUrl(normalizedQuery), anonymousReadClient, webCookie),
                 normalizedQuery,
             )
+        }
 
         private fun browseViaSteamApi(
             normalizedQuery: WorkshopBrowseQuery,
@@ -898,7 +1369,15 @@ class CommunityWorkshopRepository internal constructor(
         private fun get(
             url: String,
             requestClient: OkHttpClient = client,
-        ): String {
+            webCookie: String? = null,
+        ): String = getWithFinalUrl(url, requestClient, webCookie).first
+
+        /** Same anonymous read as [get], but also reports the final response URL after redirects. */
+        private fun getWithFinalUrl(
+            url: String,
+            requestClient: OkHttpClient = client,
+            webCookie: String? = null,
+        ): Pair<String, String> {
             val request =
                 Request
                     .Builder()
@@ -906,14 +1385,20 @@ class CommunityWorkshopRepository internal constructor(
                     .header("Accept", "text/html,application/xhtml+xml")
                     .header("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.7")
                     .header("User-Agent", USER_AGENT)
+                    .also { builder ->
+                        webCookie?.let { builder.header("Cookie", "steamLoginSecure=$it") }
+                    }
                     .build()
             return requestClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
                     throw IOException("Steam Workshop browse request failed: HTTP ${response.code}")
                 }
-                response.body.byteStream().use { input ->
-                    input.readBytesBounded(MAX_COMMUNITY_HTML_BYTES).toString(Charsets.UTF_8)
-                }
+                val finalUrl = response.request.url.toString()
+                val body =
+                    response.body.byteStream().use { input ->
+                        input.readBytesBounded(MAX_COMMUNITY_HTML_BYTES).toString(Charsets.UTF_8)
+                    }
+                body to finalUrl
             }
         }
 
@@ -1095,6 +1580,10 @@ private const val MAX_COMMUNITY_COMMENT_BYTES = 2 * 1024 * 1024
 private const val COMMUNITY_COMMENT_HEDGE_DELAY_MS = 400L
 private const val COMMUNITY_COMMENT_CALL_TIMEOUT_MS = 6_000L
 private const val COMMUNITY_DETAIL_CALL_TIMEOUT_MS = 6_000L
+
+private const val AUTHOR_PERSONA_CACHE_FILE = "author-persona-cache.json"
+
+private const val AUTHOR_PERSONA_CACHE_TTL_MILLIS = 30L * 24 * 60 * 60 * 1000
 private const val MAX_DETAIL_SEEDS = 256
 private const val MAX_STEAM_PROFILE_ENTRIES = 512
 private const val STEAM_PROFILE_POSITIVE_TTL_MS = 20L * 60L * 1_000L
@@ -1104,6 +1593,9 @@ private const val LOG_TAG = "WallHubWorkshop"
 private const val COMMUNITY_PROFILE_URL = "https://steamcommunity.com/profiles"
 private const val MAX_COMMUNITY_PROFILE_BYTES = 64 * 1024
 private const val MAX_COMMUNITY_AUTHOR_LOOKUPS = 8
+
+// The applied-favorites view marker of the community browse page (class list order as Steam emits).
+private const val FAVORITES_FILTER_APPLIED_MARKER = "browseOption selected myfavorites"
 private val COMMUNITY_PROFILE_NAME =
     Regex("""<steamID>(.*?)</steamID>""", setOf(RegexOption.DOT_MATCHES_ALL))
 
@@ -1141,3 +1633,143 @@ private fun classifyCommentAnswer(
 internal class WorkshopCommentsUnavailableException(
     val serverMessage: String?,
 ) : IOException(serverMessage ?: "Steam Community refused the comment thread")
+
+/**
+ * Strict owner proof for the author-attribution fallback: the final response URL must keep the
+ * request's own scheme and host (in production that is https on steamcommunity.com, the origin
+ * the request constant pins) and carry exactly the requested numeric author's myworkshopfiles
+ * path, optionally with a trailing slash. A regex anywhere in the string would let a foreign
+ * host or a query string masquerade as the owner page, which this parse rejects.
+ */
+internal fun authorFilesOwnerUrlVerified(
+    finalUrl: String,
+    requestUrl: String,
+    steamId: Long,
+): Boolean {
+    val finalUri = runCatching { java.net.URI(finalUrl) }.getOrNull() ?: return false
+    val requestUri = runCatching { java.net.URI(requestUrl) }.getOrNull() ?: return false
+    if (!sameOriginUri(finalUri, requestUri)) return false
+    val expectedPath = "/profiles/$steamId/myworkshopfiles"
+    return finalUri.path == expectedPath || finalUri.path == "$expectedPath/"
+}
+
+/** Same scheme, host and effective port: a non-default port or another scheme is a different origin
+ *  even when the textual host looks identical. */
+private fun sameOriginUri(a: java.net.URI, b: java.net.URI): Boolean =
+    a.scheme == b.scheme &&
+        a.host == b.host &&
+        effectivePort(a) == effectivePort(b)
+
+private fun effectivePort(uri: java.net.URI): Int =
+    uri.port.takeIf { it in 1..65535 } ?: if (uri.scheme == "https") 443 else 80
+
+/** The exact vanity workshop-files path: `/id/<vanity>/myworkshopfiles`, trailing slash optional.
+ *  A looser prefix would let any vanity subpath masquerade as the author works page. */
+private val VANITY_WORKSHOP_PATH = Regex("^/id/([^/]+)/myworkshopfiles/?$")
+
+/** Owner locator bound to the page-owner blob assignment: only the JSON object assigned to
+ *  `g_rgProfileData` on this page proves ownership, and only its direct `steamid` field counts.
+ *  A whole-text adjacency regex is not a proof — it also matches viewer blobs, comment text and
+ *  quoted fragments — and it misses owner blobs whose field order differs. */
+private val PROFILE_OWNER_BLOB = Regex("\\bg_rgProfileData\\s*=\\s*\\{")
+
+internal fun profileOwnerSteamId(html: String): Long? {
+    val open = PROFILE_OWNER_BLOB.find(html)?.range?.last ?: return null
+    val close = jsonObjectEnd(html, open) ?: return null
+    val steamId =
+        runCatching { org.json.JSONObject(html.substring(open, close + 1)).optString("steamid").trim() }
+            .getOrNull()
+            ?.takeIf { it.isNotEmpty() }
+            ?: return null
+    return steamId.toLongOrNull()
+}
+
+/** Index of the `}` closing the JSON object that opens at [open], honoring strings and escapes. */
+private fun jsonObjectEnd(html: String, open: Int): Int? {
+    var depth = 0
+    var inString = false
+    var escaped = false
+    for (i in open until html.length) {
+        val c = html[i]
+        when {
+            escaped -> escaped = false
+            inString && c == '\\' -> escaped = true
+            c == '"' -> inString = !inString
+            !inString && c == '{' -> depth++
+            !inString && c == '}' -> {
+                depth--
+                if (depth == 0) return i
+            }
+        }
+    }
+    return null
+}
+
+/**
+ * Owner proof for the author-works fallback. The numeric profile path is accepted directly. A vanity
+ * redirect is accepted only when the public author profile's embedded owner steamid equals the
+ * requested SteamID; the profile fetch is same-origin, credential-free and query-free, and the
+ * workshop page itself must stay same-origin. Anything else fails closed.
+ */
+internal fun authorOwnerVerified(
+    finalUrl: String,
+    requestUrl: String,
+    steamId: Long,
+    profileHtml: String?,
+): Boolean {
+    if (authorFilesOwnerUrlVerified(finalUrl, requestUrl, steamId)) return true
+    val finalUri = runCatching { java.net.URI(finalUrl) }.getOrNull() ?: return false
+    val requestUri = runCatching { java.net.URI(requestUrl) }.getOrNull() ?: return false
+    if (!sameOriginUri(finalUri, requestUri)) return false
+    val vanity = VANITY_WORKSHOP_PATH.matchEntire(finalUri.path)?.groupValues?.get(1) ?: return false
+    if (vanity.isEmpty()) return false
+    val html = profileHtml ?: return false
+    return profileOwnerSteamId(html) == steamId
+}
+
+private fun vanityProfileHtml(finalUrl: String, requestUrl: String, client: OkHttpClient): String? {
+    val finalUri = runCatching { java.net.URI(finalUrl) }.getOrNull() ?: return null
+    val requestUri = runCatching { java.net.URI(requestUrl) }.getOrNull() ?: return null
+    if (!sameOriginUri(finalUri, requestUri)) return null
+    val vanity = VANITY_WORKSHOP_PATH.matchEntire(finalUri.path)?.groupValues?.get(1) ?: return null
+    if (vanity.isEmpty()) return null
+    // Keep an explicit port of the redirected URL: the proof must stay same-origin (scheme, host
+    // and effective port) with the URL the redirect actually landed on.
+    val profileUrl =
+        buildString {
+            append("${finalUri.scheme}://${finalUri.host}")
+            finalUri.port.takeIf { it != -1 }?.let { append(':').append(it) }
+            append("/id/$vanity")
+        }
+    return runCatching { fetchProfileHtml(client, profileUrl, vanity) }.getOrNull()
+}
+
+/** Credential-free public profile read for the vanity proof. The response is accepted only when
+ *  redirects landed on the same origin and the same vanity root (trailing slash optional): a
+ *  redirect onto another vanity, another host or a non-default port proves nothing and fails closed. */
+private fun fetchProfileHtml(client: OkHttpClient, url: String, vanity: String): String? =
+    client
+        .newCall(Request.Builder().url(url).header("User-Agent", USER_AGENT).build())
+        .execute()
+        .use { response ->
+            if (!response.isSuccessful) return null
+            val finalUri = runCatching { java.net.URI(response.request.url.toString()) }.getOrNull() ?: return null
+            val requestUri = runCatching { java.net.URI(url) }.getOrNull() ?: return null
+            if (!sameOriginUri(finalUri, requestUri)) return null
+            if (finalUri.path != "/id/$vanity" && finalUri.path != "/id/$vanity/") return null
+            response.body.byteStream().use { input ->
+                input.readBytesBounded(MAX_COMMUNITY_HTML_BYTES).toString(Charsets.UTF_8)
+            }
+        }
+
+/**
+ * The signed-in web session may ride a community listing only when the listing opts into mature
+ * content, which Steam serves behind that session. Every other listing stays credential-free: a
+ * session cookie disqualifies the read from the authority-separated anti-blocking route - the only
+ * egress that works on networks that poison the community origin - so attaching it silently removes
+ * the working route and races the read on polluted addresses only (device evidence 0.9.80).
+ */
+internal fun communityBrowseSessionCookie(
+    cookie: String?,
+    allowNsfw: Boolean,
+): String? = allowNsfw.takeIf { it }?.let { cookie }
