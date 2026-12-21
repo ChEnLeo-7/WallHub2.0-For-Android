@@ -100,6 +100,7 @@ import android.graphics.Color as AndroidColor
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.ViewList
+import androidx.compose.material.icons.outlined.Cached
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.GridView
@@ -109,6 +110,7 @@ import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.VerticalAlignTop
+import androidx.compose.material.icons.outlined.Vibration
 
 @Composable
 internal fun AppearanceSettingsScreen(
@@ -132,6 +134,7 @@ internal fun AppearanceSettingsScreen(
     onHomeFiltersRememberedChange: (Boolean) -> Unit,
     onHomeTopInfoChange: (Boolean) -> Unit,
     onHomeBottomBarAutoHideChange: (Boolean) -> Unit,
+    onInteractionHapticsChange: (Boolean) -> Unit,
     onOpenThemeEditor: () -> Unit = {},
 ) {
     var themeEditorOpen by rememberSaveable { mutableStateOf(false) }
@@ -210,6 +213,7 @@ internal fun AppearanceSettingsScreen(
                     onHomeFiltersRememberedChange = onHomeFiltersRememberedChange,
                     onHomeTopInfoChange = onHomeTopInfoChange,
                     onHomeBottomBarAutoHideChange = onHomeBottomBarAutoHideChange,
+                    onInteractionHapticsChange = onInteractionHapticsChange,
                     onOpenThemeEditor = { themeEditorOpen = true },
                 )
             }
@@ -234,6 +238,7 @@ private fun AppearanceSettingsContent(
     onHomeFiltersRememberedChange: (Boolean) -> Unit,
     onHomeTopInfoChange: (Boolean) -> Unit,
     onHomeBottomBarAutoHideChange: (Boolean) -> Unit,
+    onInteractionHapticsChange: (Boolean) -> Unit,
     onOpenThemeEditor: () -> Unit = {},
 ) {
     fun saveHomePreferences(
@@ -344,6 +349,15 @@ private fun AppearanceSettingsContent(
                         iconContent = { SettingsPreferenceIcon(Icons.Outlined.VerticalAlignTop) },
                     )
                 }
+            }
+            item {
+                SwitchPreferenceRow(
+                    title = stringResource(R.string.settings_interaction_haptics),
+                    summary = stringResource(R.string.settings_interaction_haptics_description),
+                    checked = preferences.interactionHapticsEnabled,
+                    onCheckedChange = onInteractionHapticsChange,
+                    iconContent = { SettingsPreferenceIcon(Icons.Outlined.Vibration) },
+                )
             }
             item {
                 SwitchPreferenceRow(
@@ -532,6 +546,7 @@ internal fun SteamStreamCacheSetting(
 
     SettingChoiceRow(
         title = stringResource(R.string.settings_streaming_cache),
+        icon = Icons.Outlined.Cached,
         selectedValue = selectedPreset,
         values = SteamStreamCachePreset.entries.toList(),
         label = { preset ->

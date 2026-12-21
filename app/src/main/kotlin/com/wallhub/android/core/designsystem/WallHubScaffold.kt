@@ -5,6 +5,7 @@ package com.wallhub.android.core.designsystem
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -138,7 +139,9 @@ fun WallHubPageScaffold(
             }
         }
     } else {
-        Box(modifier = modifier.fillMaxSize()) {
+        // 无顶栏分支同样要画容器底色：否则内容直接透出窗口/导航背景，
+        // 独立渲染（如预览）与真机兜底表现不一致。
+        Box(modifier = modifier.fillMaxSize().background(resolvedContainerColor)) {
             content(PaddingValues())
         }
     }

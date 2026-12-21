@@ -1038,7 +1038,7 @@ private fun PadSetupFeatureRow(text: String) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun NetworkPage(
+internal fun NetworkPage(
     preferences: AppPreferences,
     onSaveDohEndpoints: (List<String>, Set<String>) -> Unit,
     onContinue: (String, Boolean, Boolean, SteamWorkshopDataSource, String) -> Unit,
@@ -1065,16 +1065,18 @@ private fun NetworkPage(
                 enabled = isSupportedDownloadProxyUrl(proxyUrl),
                 onCheckedChange = { proxyEnabled = it },
             )
-            OutlinedTextField(
-                value = proxyUrl,
-                onValueChange = {
-                    proxyUrl = it
-                    if (!isSupportedDownloadProxyUrl(it)) proxyEnabled = false
-                },
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                singleLine = true,
-                label = { Text(stringResource(R.string.settings_proxy_field_label)) },
-            )
+            if (proxyEnabled || !isSupportedDownloadProxyUrl(proxyUrl)) {
+                OutlinedTextField(
+                    value = proxyUrl,
+                    onValueChange = {
+                        proxyUrl = it
+                        if (!isSupportedDownloadProxyUrl(it)) proxyEnabled = false
+                    },
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    singleLine = true,
+                    label = { Text(stringResource(R.string.settings_proxy_field_label)) },
+                )
+            }
             if (wallHubStyle().capabilities.bettboxSurfaces) {
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(top = 16.dp),

@@ -37,6 +37,7 @@ fun WallHubDropdownMenuItem(
     text: @Composable () -> Unit,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     leadingIcon: (@Composable () -> Unit)? = null,
     trailingIcon: (@Composable () -> Unit)? = null,
 ) {
@@ -44,6 +45,7 @@ fun WallHubDropdownMenuItem(
         text = text,
         onClick = onClick,
         modifier = Modifier.height(WALLHUB_DROPDOWN_ITEM_HEIGHT).then(modifier),
+        enabled = enabled,
         leadingIcon = leadingIcon,
         trailingIcon = trailingIcon,
     )

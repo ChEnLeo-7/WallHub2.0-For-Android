@@ -117,6 +117,7 @@ import com.wallhub.android.core.designsystem.LocalWallHubOverlayBottomClearance
 import com.wallhub.android.core.designsystem.WallHubAlertDialog
 import com.wallhub.android.core.designsystem.WallHubColorTokens
 import com.wallhub.android.core.designsystem.WallHubEmptyState
+import com.wallhub.android.core.designsystem.wallHubTapHaptic
 import com.wallhub.android.core.designsystem.WallHubModalBottomSheet
 import com.wallhub.android.core.designsystem.WallHubPageScaffold
 import com.wallhub.android.core.designsystem.WallHubSizeTokens
@@ -865,6 +866,7 @@ internal fun BettboxDownloadFab(
     val expressive = wallHubStyle().capabilities.bettboxSurfaces
     val fabContainerColor = MaterialTheme.colorScheme.primary
     val fabContentColor = MaterialTheme.colorScheme.onPrimary
+    val tapHaptic = wallHubTapHaptic()
     Box(modifier = modifier, contentAlignment = Alignment.BottomEnd) {
         val fab: @Composable () -> Unit = {
             if (expressive) {
@@ -873,7 +875,10 @@ internal fun BettboxDownloadFab(
                     button = {
                         ToggleFloatingActionButton(
                             checked = expanded,
-                            onCheckedChange = onExpandedChange,
+                            onCheckedChange = {
+                                tapHaptic()
+                                onExpandedChange(it)
+                            },
                             containerColor = { fabContainerColor },
                         ) {
                             Icon(

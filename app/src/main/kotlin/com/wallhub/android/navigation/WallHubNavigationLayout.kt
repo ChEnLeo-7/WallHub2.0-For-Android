@@ -61,6 +61,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -74,6 +75,7 @@ import com.wallhub.android.core.designsystem.WallHubWindowLayout
 import com.wallhub.android.core.designsystem.floatingNavigationSystemInset
 import com.wallhub.android.core.designsystem.wallHubOverlayBottomClearance
 import com.wallhub.android.core.designsystem.wallHubStyle
+import com.wallhub.android.core.designsystem.wallHubTapHaptic
 
 private val FLOATING_NAVIGATION_SIDE_PADDING = 17.dp
 private val FLOATING_NAVIGATION_VERTICAL_PADDING = WallHubSizeTokens.floatingNavigationOuterPadding
@@ -215,6 +217,7 @@ internal fun WallHubAdaptiveNavigationLayout(
                             destinations = destinations,
                             currentTopLevelDestination = currentTopLevelDestination,
                             onNavigateTo = onNavigateTo,
+                            onHomeReturn = onHomeReturn,
                         )
                     }
                 }
@@ -235,6 +238,7 @@ internal fun WallHubAdaptiveNavigationLayout(
                                 destinations = destinations,
                                 currentTopLevelDestination = currentTopLevelDestination,
                                 onNavigateTo = onNavigateTo,
+                                onHomeReturn = onHomeReturn,
                             )
                         }
                     },
@@ -251,34 +255,76 @@ internal fun WallHubAdaptiveNavigationLayout(
 }
 
 /**
- * A soft, two-part drop shadow close to a blurred platform shadow: a wide low-alpha halo plus a
- * tight contact layer. Compose's elevation shadow cannot express blur radius or a downward offset,
- * so the floating bar paints its own shadow instead.
+ * A soft, two-part drop shadow aligned with the Bettbox floating bar: a wide blurred halo plus a
+ * tight contact layer, each following a Gaussian falloff so the edge never shows a hard step.
+ * Compose's elevation shadow cannot express blur radius or a downward offset, so the floating bar
+ * paints its own shadow: stacked translucent rounded rects whose per-layer opacity is solved from
+ * the target Gaussian profile. Dark theme triples the strength, mirroring Bettbox's dark-mode
+ * multiplier.
  */
-private fun Modifier.softFloatingNavigationShadow(cornerRadius: Dp): Modifier =
+private fun Modifier.softFloatingNavigationShadow(
+    cornerRadius: Dp,
+    isDark: Boolean,
+): Modifier =
     drawBehind {
-        val radiusPx = cornerRadius.toPx()
-        val blurPx = 24.dp.toPx()
-        val offsetYPx = 8.dp.toPx()
-        val layers = 16
-        for (layer in layers downTo 1) {
-            val progress = layer / layers.toFloat()
-            val spread = blurPx * progress
-            val alpha = 0.022f * (1f - progress) * (1f - progress)
-            drawRoundRect(
-                color = Color.Black.copy(alpha = alpha),
-                topLeft = Offset(-spread, offsetYPx * (1f - progress) - spread),
-                size = Size(size.width + spread * 2f, size.height + spread * 2f),
-                cornerRadius = CornerRadius(radiusPx + spread),
-            )
-        }
-        drawRoundRect(
-            color = Color.Black.copy(alpha = 0.03f),
-            topLeft = Offset(0f, 1.dp.toPx()),
-            size = Size(size.width, size.height),
-            cornerRadius = CornerRadius(radiusPx),
+        val strength = if (isDark) 3f else 1f
+        drawGaussianDropShadow(
+            spread = 24.dp,
+            offsetY = 8.dp,
+            peakAlpha = 0.08f * strength,
+            cornerRadius = cornerRadius,
+        )
+        drawGaussianDropShadow(
+            spread = 3.dp,
+            offsetY = 1.dp,
+            peakAlpha = 0.04f * strength,
+            cornerRadius = cornerRadius,
         )
     }
+
+/** Standard normal CDF via the Abramowitz & Stegun 7.1.26 erf approximation. */
+private fun gaussianEdgeFalloff(x: Float): Float {
+    val sign = if (x < 0f) -1f else 1f
+    val u = kotlin.math.abs(x) * 0.70710678f
+    val t = 1f / (1f + 0.3275911f * u)
+    val erf =
+        1f -
+            (((((1.061405429f * t - 1.453152027f) * t + 1.421413741f) * t - 0.284496736f) * t +
+                        0.254829592f) *
+                        t) *
+                kotlin.math.exp(-u * u)
+    return (1f + sign * erf) / 2f
+}
+
+private fun DrawScope.drawGaussianDropShadow(
+    spread: Dp,
+    offsetY: Dp,
+    peakAlpha: Float,
+    cornerRadius: Dp,
+) {
+    val steps = 16
+    val spreadPx = spread.toPx()
+    val offsetYPx = offsetY.toPx()
+    val radiusPx = cornerRadius.toPx()
+    val sigma = spreadPx / 2f
+    val band = spreadPx / steps
+    var outerTransmittance = 1f
+    for (layer in steps downTo 1) {
+        val progress = layer / steps.toFloat()
+        val d = spreadPx * progress
+        val mid = d - band / 2f
+        val opacity = peakAlpha * gaussianEdgeFalloff(-mid / sigma)
+        val transmittance = 1f - opacity
+        val alpha = (1f - transmittance / outerTransmittance).coerceIn(0f, 1f)
+        outerTransmittance = transmittance
+        drawRoundRect(
+            color = Color.Black.copy(alpha = alpha),
+            topLeft = Offset(-d, offsetYPx * (1f - progress) - d),
+            size = Size(size.width + 2f * d, size.height + 2f * d),
+            cornerRadius = CornerRadius(radiusPx + d),
+        )
+    }
+}
 
 /**
  * The floating bottom navigation: an M3 `Surface` pill that holds one selectable slot per
@@ -289,13 +335,15 @@ private fun Modifier.softFloatingNavigationShadow(cornerRadius: Dp): Modifier =
  * The pill carries no border; a soft layered drop shadow separates it from the page.
  */
 @Composable
-private fun WallHubFloatingNavigationBar(
+internal fun WallHubFloatingNavigationBar(
     destinations: List<TopLevelDestination>,
     currentTopLevelDestination: TopLevelDestination?,
     onNavigateTo: (TopLevelDestination) -> Unit,
+    onHomeReturn: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val style = wallHubStyle()
+    val tapHaptic = wallHubTapHaptic()
     Surface(
         modifier =
             modifier
@@ -307,7 +355,10 @@ private fun WallHubFloatingNavigationBar(
                 )
                 .then(
                     if (style.navigation.floating) {
-                        Modifier.softFloatingNavigationShadow(cornerRadius = 30.dp)
+                        Modifier.softFloatingNavigationShadow(
+                            cornerRadius = 30.dp,
+                            isDark = style.isDark,
+                        )
                     } else {
                         Modifier
                     },
@@ -352,7 +403,12 @@ private fun WallHubFloatingNavigationBar(
                     FloatingNavigationItem(
                         destination = destination,
                         selected = currentTopLevelDestination == destination,
-                        onClick = { onNavigateTo(destination) },
+                        onClick = {
+                            tapHaptic()
+                            // The home item must behave like the standard bar's home item: re-tapping
+                            // it while already home returns the feed to the top instead of doing nothing.
+                            if (destination == TopLevelDestination.HOME) onHomeReturn() else onNavigateTo(destination)
+                        },
                     )
                 }
             }
@@ -412,6 +468,7 @@ private fun StandardBottomNavigation(
     destinations: List<TopLevelDestination>,
     currentTopLevelDestination: TopLevelDestination?,
     onNavigateTo: (TopLevelDestination) -> Unit,
+    onHomeReturn: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val style = wallHubStyle()
@@ -425,7 +482,9 @@ private fun StandardBottomNavigation(
             val label = stringResource(destination.labelRes)
             NavigationBarItem(
                 selected = selected,
-                onClick = { onNavigateTo(destination) },
+                onClick = {
+                    if (destination == TopLevelDestination.HOME) onHomeReturn() else onNavigateTo(destination)
+                },
                 icon = {
                     Icon(
                         imageVector = if (selected) destination.selectedIcon else destination.icon,

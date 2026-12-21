@@ -119,7 +119,7 @@ class HomeResponsiveLayoutTest {
     @Test
     fun `small windows reduce requested density to a usable count`() {
         assertEquals(
-            3,
+            4,
             effectiveHomeGridColumns(
                 availableWidth = 520.dp,
                 configuredColumns = 5,
@@ -131,6 +131,58 @@ class HomeResponsiveLayoutTest {
             effectiveHomeGridColumns(
                 availableWidth = 120.dp,
                 configuredColumns = 8,
+                windowLayout = WallHubWindowLayout.COMPACT,
+            ),
+        )
+    }
+
+    @Test
+    fun `phone widths honor manual column counts up to the compact floor`() {
+        assertEquals(
+            3,
+            effectiveHomeGridColumns(
+                availableWidth = 379.dp,
+                configuredColumns = 3,
+                windowLayout = WallHubWindowLayout.COMPACT,
+            ),
+        )
+        assertEquals(
+            3,
+            effectiveHomeGridColumns(
+                availableWidth = 379.dp,
+                configuredColumns = 8,
+                windowLayout = WallHubWindowLayout.COMPACT,
+            ),
+        )
+        assertEquals(
+            2,
+            effectiveHomeGridColumns(
+                availableWidth = 379.dp,
+                configuredColumns = 0,
+                windowLayout = WallHubWindowLayout.COMPACT,
+            ),
+        )
+        assertEquals(
+            2,
+            effectiveHomeGridColumns(
+                availableWidth = 328.dp,
+                configuredColumns = 2,
+                windowLayout = WallHubWindowLayout.COMPACT,
+            ),
+        )
+        assertEquals(
+            2,
+            effectiveHomeGridColumns(
+                availableWidth = 328.dp,
+                configuredColumns = 3,
+                windowLayout = WallHubWindowLayout.COMPACT,
+            ),
+        )
+        assertEquals(
+            1,
+            effectiveHomeGridColumns(
+                availableWidth = 328.dp,
+                configuredColumns = 1,
                 windowLayout = WallHubWindowLayout.COMPACT,
             ),
         )

@@ -62,6 +62,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.window.core.layout.WindowHeightSizeClass
 import androidx.window.core.layout.WindowWidthSizeClass
 import com.wallhub.android.core.designsystem.LocalWallHubAdaptiveLayout
+import com.wallhub.android.core.designsystem.LocalWallHubInteractionHaptics
 import com.wallhub.android.core.designsystem.WallHubAdaptiveLayout
 import com.wallhub.android.core.designsystem.WallHubWindowHeight
 import com.wallhub.android.core.designsystem.WallHubWindowLayout
@@ -74,6 +75,7 @@ import com.wallhub.android.app.AppNavigationCommand
 import com.wallhub.android.app.AppNavigationCommandBus
 import com.wallhub.android.app.AppUpdatePrompt
 import com.wallhub.android.app.DebugVideoCommandBus
+import com.wallhub.android.app.SetupWizardReplayBus
 import com.wallhub.android.feature.setup.WallHubSetupWizard
 import kotlinx.coroutines.flow.collect
 
@@ -96,8 +98,10 @@ fun FormalWallHubApp(
     ) {
         AppUpdatePrompt()
         WallHubAppSurface {
+            val setupWizardReplayActive by SetupWizardReplayBus.active.collectAsStateWithLifecycle()
+            val showSetupWizard = !preferences.setupWizardCompleted || setupWizardReplayActive
             AnimatedContent(
-                targetState = preferences.setupWizardCompleted,
+                targetState = showSetupWizard,
                 modifier = Modifier.fillMaxSize(),
                 transitionSpec = {
                     fadeIn(
@@ -107,9 +111,14 @@ fun FormalWallHubApp(
                     )
                 },
                 label = "SetupMainShell",
-            ) { setupCompleted ->
-                if (!setupCompleted) {
-                    WallHubSetupWizard(onComplete = onSetupWizardCompleted)
+            ) { showingWizard ->
+                if (showingWizard) {
+                    WallHubSetupWizard(
+                        onComplete = {
+                            SetupWizardReplayBus.consume()
+                            onSetupWizardCompleted()
+                        },
+                    )
                     return@AnimatedContent
                 }
             val navController = rememberNavController()
@@ -239,7 +248,10 @@ fun FormalWallHubApp(
             navigateTo(TopLevelDestination.HOME)
         }
 
-        CompositionLocalProvider(LocalWallHubAdaptiveLayout provides adaptiveLayout) {
+        CompositionLocalProvider(
+            LocalWallHubAdaptiveLayout provides adaptiveLayout,
+            LocalWallHubInteractionHaptics provides preferences.interactionHapticsEnabled,
+        ) {
             Column(
                 modifier =
                     Modifier
@@ -269,6 +281,9 @@ fun FormalWallHubApp(
                             if (!navController.popBackStack(HomeDestination, inclusive = false)) {
                                 navController.navigateToTopLevelDestination(TopLevelDestination.HOME)
                             }
+                            // Re-tapping the home tab while already on home must return the feed to the
+                            // top; without the increment the tap is a no-op on the home screen.
+                            homeScrollRequest += 1
                         },
                         navController = navController,
                         homeScrollRequest = homeScrollRequest,

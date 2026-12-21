@@ -40,8 +40,8 @@ import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.ButtonGroupDefaults
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import com.wallhub.android.core.designsystem.WallHubDropdownMenu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -658,12 +658,11 @@ private fun SchemeStyleDropdown(
             },
             onClick = { if (enabled) expanded = true },
         )
-        DropdownMenu(
+        WallHubDropdownMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },
             modifier = Modifier.width(menuWidth),
             offset = menuOffset,
-            shape = RoundedCornerShape(20.dp),
         ) {
             ThemeSchemeStyle.entries.forEach { option ->
                 val isSelected = selected == option
@@ -806,12 +805,11 @@ private fun ContrastDropdown(
             },
             onClick = { if (enabled) expanded = true },
         )
-        DropdownMenu(
+        WallHubDropdownMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },
             modifier = Modifier.width(menuWidth),
             offset = menuOffset,
-            shape = RoundedCornerShape(20.dp),
         ) {
             ContrastMenuItems(
                 selected = selected,
