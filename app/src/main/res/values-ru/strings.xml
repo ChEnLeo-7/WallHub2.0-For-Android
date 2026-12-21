@@ -15,8 +15,8 @@
     <string name='settings_doh_latency_compact'>%1$d мс</string>
     <string name='settings_doh_unavailable_compact'>Недоступен</string>
     <string name='settings_doh_not_measured'>Не измерялся в этой сети</string>
-    <string name='settings_doh_move_up'>Переместить %1$s вверх</string>
-    <string name='settings_doh_move_down'>Переместить %1$s вниз</string>
+    <string name='settings_doh_move_up'>Вверх</string>
+    <string name='settings_doh_move_down'>Вниз</string>
     <string name='settings_doh_more_actions'>Другие действия для %1$s</string>
     <string name='settings_doh_stat_available'>Доступно</string>
     <string name='settings_doh_stat_fastest'>Самый быстрый</string>
@@ -31,7 +31,7 @@
     <string name='settings_action_reset'>Сбросить</string>
     <string name='settings_action_cancel'>Отмена</string>
     <string name='settings_action_save_changes'>Сохранить изменения</string>
-    <string name='settings_action_delete_doh_url'>Удалить %1$s</string>
+    <string name='settings_action_delete_doh_url'>Удалить</string>
     <string name='settings_enabled'>Включено</string>
     <string name='settings_disabled'>Отключено</string>
     <string name='detail_composition_orientation_fix'>Исправить переворот слоёв композиции</string>
@@ -40,4 +40,21 @@
     <string name='settings_steam_service_access_description'>Улучшает доступ к сервисам Steam, обновлениям GitHub и куратору Discover, когда прямое подключение неполное</string>
     <string name='settings_doh_enabled_summary'>Включено: %1$d/%2$d; нажмите, чтобы настроить автовыбор</string>
     <string name='settings_doh_url_placeholder'>https://dns.example/dns-query</string>
+    <string name='settings_interaction_haptics'>Отклик вибрацией</string>
+    <string name='settings_interaction_haptics_description'>Вибрация при нажатии нижней навигации и кнопки загрузок</string>
+    <string name='home_download_cover'>Скачать обложку</string>
+    <string name='home_cover_saved_to_gallery'>Обложка сохранена в альбом</string>
+    <string name='home_cover_save_failed'>Не удалось сохранить обложку</string>
+    <string name='home_title_copied'>Заголовок скопирован</string>
+    <string name='home_author_tab_created'>Создано</string>
+    <string name='home_author_tab_favorites'>Избранное</string>
+    <string name='home_author_followers'>Подписчики</string>
+    <string name='home_author_published'>Создано</string>
+    <string name='home_author_favorites_private'>Не открыто</string>
+    <string name='home_author_followers_unavailable'>Число подписчиков недоступно</string>
+    <string name='home_author_followers_private'>Профиль приватный</string>
+    <string name='home_author_favorites_unavailable'>Steam не раскрывает список избранного этого автора</string>
+    <string name='home_author_followers_rate_limited'>Steam ограничивает частоту запросов; повторите позже</string>
+    <string name='home_author_login_required_to_view'>Войдите в Steam, чтобы посмотреть</string>
+    <string name='home_author_favorites_empty'>У этого автора нет избранного</string>
 </resources>

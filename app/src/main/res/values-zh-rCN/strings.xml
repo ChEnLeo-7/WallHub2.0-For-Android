@@ -99,6 +99,11 @@
     <string name='settings_category_steam_description'>账户、服务访问与创意工坊数据源</string>
     <string name='settings_category_appearance'>外观</string>
     <string name='settings_category_appearance_description'>主题、强调色与首页偏好</string>
+    <string name='settings_category_experimental'>实验性选项</string>
+    <string name='settings_category_experimental_description'>处于实验阶段的功能，可能随时变更或移除</string>
+    <string name='settings_experimental_group_steam_direct'>Steam 直连加速</string>
+    <string name='settings_experimental_group_online_playback'>在线播放创意工坊视频</string>
+    <string name='settings_action_benchmark_doh_nodes'>一键测速所有 DoH 节点</string>
     <string name='settings_action_back'>返回</string>
     <string name='settings_diagnostics_title'>诊断与支持</string>
     <string name='settings_diagnostic_log_description'>包含设备、网络路由、请求耗时与错误链，已移除登录凭据</string>
@@ -277,7 +282,7 @@
     <string name='settings_action_reset'>恢复默认</string>
     <string name='settings_action_cancel'>取消</string>
     <string name='settings_action_save_changes'>保存更改</string>
-    <string name='settings_action_delete_doh_url'>删除 %1$s</string>
+    <string name='settings_action_delete_doh_url'>删除</string>
     <string name='settings_doh_unsaved'>未保存</string>
     <string name='settings_doh_auto_explanation'>WallHub 会在当前网络竞速已启用线路，临时选取国内与国外各 5 个最低延迟提供商；自定义线路也会参与。</string>
     <string name='settings_doh_auto_selection'>自动选择</string>
@@ -290,8 +295,9 @@
     <string name='settings_doh_latency'>DNS 响应 %1$d 毫秒</string>
     <string name='settings_doh_unavailable'>上次检测不可用</string>
     <string name='settings_doh_not_measured'>当前网络尚未检测</string>
-    <string name='settings_doh_move_up'>上移 %1$s</string>
-    <string name='settings_doh_move_down'>下移 %1$s</string>
+    <string name='settings_doh_benchmark_failed'>测速不可用</string>
+    <string name='settings_doh_move_up'>上移</string>
+    <string name='settings_doh_move_down'>下移</string>
     <string name='settings_online_playback_title'>在线播放</string>
     <string name='settings_steamkit_chunk_streaming'>Steam 在线分块播放</string>
     <string name='settings_steamkit_chunk_streaming_description'>开启后直接从 Steam 分块播放；关闭后先下载再播放</string>
@@ -815,6 +821,9 @@
     <string name='local_import_failed'>无法启动 Wallpaper Engine 导入</string>
     <string name='local_read_resource_failed'>无法读取本地资源</string>
     <string name='local_wallpaper_engine_not_installed'>未安装官方 Wallpaper Engine</string>
+    <string name='local_coexist_import_unsupported'>检测到共存版 Wallpaper Engine，其网页壁纸导入支持即将开放</string>
+    <string name='local_module_not_installed'>未检测到 Wallpaper Engine Plus 模块，请先安装并在 LSPosed 中为 Wallpaper Engine 启用</string>
+    <string name='local_web_import_launched'>已发起网页壁纸导入；若 Wallpaper Engine 页面无反应，请在 LSPosed 中确认已为 Wallpaper Engine 启用 Wallpaper Engine Plus 模块</string>
     <string name='local_add_tag'>添加标签</string>
     <string name='local_tag_name'>标签名称</string>
     <string name='local_add'>添加</string>
@@ -862,6 +871,7 @@
     <string name='local_tags'>标签</string>
     <string name='local_remove_tag'>移除标签</string>
     <string name='local_import_wallpaper_engine'>导入 Wallpaper Engine</string>
+    <string name='local_import_web_wallpaper'>导入网页壁纸</string>
     <string name='local_open_file'>打开文件</string>
     <string name='local_share'>分享</string>
     <string name='local_copy_location'>复制位置</string>
@@ -935,6 +945,7 @@
     <string name='backend_conversion_failure_source_container'>源容器不完整或无效。</string>
     <string name='backend_conversion_failure_project'>项目无效，无法转换。</string>
     <string name='backend_conversion_failure_generic'>无法转换项目，请改为导出原始 ZIP。</string>
+    <string name='backend_conversion_degraded_project_json'>项目元数据超过转换读取上限，未生成 MPKG。原始文件已保留，可改为导出 ZIP。</string>
     <string name='backend_conversion_preparing'>正在准备转换并导出…</string>
     <string name='backend_conversion_previous_interrupted'>上次导出被系统中断，请检查输出目录后重试</string>
     <string name='backend_conversion_progress'>正在转换 %1$s…</string>
@@ -1099,4 +1110,21 @@
     <string name='settings_doh_selected_compact'>已选 %1$d</string>
     <string name='settings_doh_fastest_value'>%1$d ms</string>
     <string name='settings_doh_url_placeholder'>https://dns.example/dns-query</string>
+    <string name='settings_interaction_haptics'>交互震动</string>
+    <string name='settings_interaction_haptics_description'>在底部导航与下载页按钮点击时提供震动反馈</string>
+    <string name='home_download_cover'>下载封面</string>
+    <string name='home_cover_saved_to_gallery'>已保存到相册</string>
+    <string name='home_cover_save_failed'>封面保存失败</string>
+    <string name='home_title_copied'>标题已复制</string>
+    <string name='home_author_tab_created'>制作</string>
+    <string name='home_author_tab_favorites'>收藏</string>
+    <string name='home_author_followers'>关注者</string>
+    <string name='home_author_published'>制作</string>
+    <string name='home_author_favorites_private'>未公开</string>
+    <string name='home_author_followers_unavailable'>关注者数暂无法获取</string>
+    <string name='home_author_followers_private'>作者主页为私密</string>
+    <string name='home_author_favorites_unavailable'>Steam 未公开该作者的收藏列表</string>
+    <string name='home_author_followers_rate_limited'>Steam 访问频率受限，请稍后再试</string>
+    <string name='home_author_login_required_to_view'>需要登录 Steam 账号后查看</string>
+    <string name='home_author_favorites_empty'>该作者暂无收藏</string>
 </resources>

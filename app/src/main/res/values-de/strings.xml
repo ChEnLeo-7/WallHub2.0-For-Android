@@ -15,8 +15,8 @@
     <string name='settings_doh_latency_compact'>%1$d ms</string>
     <string name='settings_doh_unavailable_compact'>Nicht verfügbar</string>
     <string name='settings_doh_not_measured'>In diesem Netzwerk nicht gemessen</string>
-    <string name='settings_doh_move_up'>%1$s nach oben verschieben</string>
-    <string name='settings_doh_move_down'>%1$s nach unten verschieben</string>
+    <string name='settings_doh_move_up'>Nach oben</string>
+    <string name='settings_doh_move_down'>Nach unten</string>
     <string name='settings_doh_more_actions'>Weitere Aktionen für %1$s</string>
     <string name='settings_doh_stat_available'>Verfügbar</string>
     <string name='settings_doh_stat_fastest'>Schnellste</string>
@@ -31,7 +31,7 @@
     <string name='settings_action_reset'>Zurücksetzen</string>
     <string name='settings_action_cancel'>Abbrechen</string>
     <string name='settings_action_save_changes'>Änderungen speichern</string>
-    <string name='settings_action_delete_doh_url'>%1$s löschen</string>
+    <string name='settings_action_delete_doh_url'>Löschen</string>
     <string name='settings_enabled'>Aktiviert</string>
     <string name='settings_disabled'>Deaktiviert</string>
     <string name='detail_composition_orientation_fix'>Umkehrung der Kompositionsebene korrigieren</string>
@@ -40,4 +40,21 @@
     <string name='settings_steam_service_access_description'>Verbessert Steam-Dienste, GitHub-App-Updates und den Discover-Kurator, wenn der Direktzugriff unvollständig ist</string>
     <string name='settings_doh_enabled_summary'>%1$d/%2$d aktiviert; tippen, um die automatische Auswahl zu verwalten</string>
     <string name='settings_doh_url_placeholder'>https://dns.example/dns-query</string>
+    <string name='settings_interaction_haptics'>Interaktionshaptik</string>
+    <string name='settings_interaction_haptics_description'>Bei Tipps auf unterer Navigation und Download-Schaltfläche vibrieren</string>
+    <string name='home_download_cover'>Cover herunterladen</string>
+    <string name='home_cover_saved_to_gallery'>Cover in Bildergalerie gespeichert</string>
+    <string name='home_cover_save_failed'>Cover speichern fehlgeschlagen</string>
+    <string name='home_title_copied'>Titel kopiert</string>
+    <string name='home_author_tab_created'>Erstellt</string>
+    <string name='home_author_tab_favorites'>Favoriten</string>
+    <string name='home_author_followers'>Follower</string>
+    <string name='home_author_published'>Erstellt</string>
+    <string name='home_author_favorites_private'>Nicht öffentlich</string>
+    <string name='home_author_followers_unavailable'>Follower nicht verfügbar</string>
+    <string name='home_author_followers_private'>Profil ist privat</string>
+    <string name='home_author_favorites_unavailable'>Steam veröffentlicht die Favoriten dieses Autors nicht</string>
+    <string name='home_author_followers_rate_limited'>Steam drosselt die Anfragen; bitte später erneut versuchen</string>
+    <string name='home_author_login_required_to_view'>Zum Anmelden bei Steam erforderlich</string>
+    <string name='home_author_favorites_empty'>Dieser Autor hat keine Favoriten</string>
 </resources>

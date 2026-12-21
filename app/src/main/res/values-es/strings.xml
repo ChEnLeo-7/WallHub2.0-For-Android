@@ -15,8 +15,8 @@
     <string name='settings_doh_latency_compact'>%1$d ms</string>
     <string name='settings_doh_unavailable_compact'>No disponible</string>
     <string name='settings_doh_not_measured'>No medida en esta red</string>
-    <string name='settings_doh_move_up'>Mover %1$s hacia arriba</string>
-    <string name='settings_doh_move_down'>Mover %1$s hacia abajo</string>
+    <string name='settings_doh_move_up'>Mover arriba</string>
+    <string name='settings_doh_move_down'>Mover abajo</string>
     <string name='settings_doh_more_actions'>Más acciones para %1$s</string>
     <string name='settings_doh_stat_available'>Disponibles</string>
     <string name='settings_doh_stat_fastest'>Más rápida</string>
@@ -31,7 +31,7 @@
     <string name='settings_action_reset'>Restablecer</string>
     <string name='settings_action_cancel'>Cancelar</string>
     <string name='settings_action_save_changes'>Guardar cambios</string>
-    <string name='settings_action_delete_doh_url'>Eliminar %1$s</string>
+    <string name='settings_action_delete_doh_url'>Eliminar</string>
     <string name='settings_enabled'>Activada</string>
     <string name='settings_disabled'>Desactivada</string>
     <string name='detail_composition_orientation_fix'>Corregir el volteo de capas de composición</string>
@@ -40,4 +40,21 @@
     <string name='settings_steam_service_access_description'>Mejora los servicios de Steam, las actualizaciones de GitHub y el curador de Discover cuando el acceso directo es incompleto</string>
     <string name='settings_doh_enabled_summary'>%1$d/%2$d activadas; toca para gestionar la selección automática</string>
     <string name='settings_doh_url_placeholder'>https://dns.example/dns-query</string>
+    <string name='settings_interaction_haptics'>Háptica de interacción</string>
+    <string name='settings_interaction_haptics_description'>Vibrar al tocar la navegación inferior y el botón de descargas</string>
+    <string name='home_download_cover'>Descargar portada</string>
+    <string name='home_cover_saved_to_gallery'>Portada guardada en el álbum</string>
+    <string name='home_cover_save_failed'>Error al guardar la portada</string>
+    <string name='home_title_copied'>Título copiado</string>
+    <string name='home_author_tab_created'>Creadas</string>
+    <string name='home_author_tab_favorites'>Favoritas</string>
+    <string name='home_author_followers'>Seguidores</string>
+    <string name='home_author_published'>Creadas</string>
+    <string name='home_author_favorites_private'>No público</string>
+    <string name='home_author_followers_unavailable'>Seguidores no disponibles</string>
+    <string name='home_author_followers_private'>El perfil es privado</string>
+    <string name='home_author_favorites_unavailable'>Steam no publica la lista de favoritos de este autor</string>
+    <string name='home_author_followers_rate_limited'>Steam limita las solicitudes; inténtalo más tarde</string>
+    <string name='home_author_login_required_to_view'>Inicia sesión en Steam para verlo</string>
+    <string name='home_author_favorites_empty'>Este autor no tiene favoritos</string>
 </resources>

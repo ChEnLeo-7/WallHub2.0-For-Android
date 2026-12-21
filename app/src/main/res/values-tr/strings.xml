@@ -15,8 +15,8 @@
     <string name='settings_doh_latency_compact'>%1$d ms</string>
     <string name='settings_doh_unavailable_compact'>Kullanılamıyor</string>
     <string name='settings_doh_not_measured'>Bu ağda ölçülmedi</string>
-    <string name='settings_doh_move_up'>%1$s öğesini yukarı taşı</string>
-    <string name='settings_doh_move_down'>%1$s öğesini aşağı taşı</string>
+    <string name='settings_doh_move_up'>Yukarı taşı</string>
+    <string name='settings_doh_move_down'>Aşağı taşı</string>
     <string name='settings_doh_more_actions'>%1$s için diğer işlemler</string>
     <string name='settings_doh_stat_available'>Kullanılabilir</string>
     <string name='settings_doh_stat_fastest'>En hızlı</string>
@@ -31,7 +31,7 @@
     <string name='settings_action_reset'>Sıfırla</string>
     <string name='settings_action_cancel'>İptal</string>
     <string name='settings_action_save_changes'>Değişiklikleri kaydet</string>
-    <string name='settings_action_delete_doh_url'>%1$s öğesini sil</string>
+    <string name='settings_action_delete_doh_url'>Sil</string>
     <string name='settings_enabled'>Etkin</string>
     <string name='settings_disabled'>Devre dışı</string>
     <string name='detail_composition_orientation_fix'>Kompozisyon katmanı ters çevrilmesini düzelt</string>
@@ -40,4 +40,21 @@
     <string name='settings_steam_service_access_description'>Doğrudan erişim eksik olduğunda Steam hizmetlerini, GitHub güncellemelerini ve Discover küratörünü güçlendirir</string>
     <string name='settings_doh_enabled_summary'>%1$d/%2$d etkin; otomatik seçimi yönetmek için dokunun</string>
     <string name='settings_doh_url_placeholder'>https://dns.example/dns-query</string>
+    <string name='settings_interaction_haptics'>Etkileşim titreşimi</string>
+    <string name='settings_interaction_haptics_description'>Alt gezinme ve indirme düğmesi dokunuşlarında titreşim</string>
+    <string name='home_download_cover'>Kapak indir</string>
+    <string name='home_cover_saved_to_gallery'>Kapak albüme kaydedildi</string>
+    <string name='home_cover_save_failed'>Kapak kaydedilemedi</string>
+    <string name='home_title_copied'>Başlık kopyalandı</string>
+    <string name='home_author_tab_created'>Oluşturulan</string>
+    <string name='home_author_tab_favorites'>Favoriler</string>
+    <string name='home_author_followers'>Takipçi</string>
+    <string name='home_author_published'>Oluşturulan</string>
+    <string name='home_author_favorites_private'>Herkese açık değil</string>
+    <string name='home_author_followers_unavailable'>Takipçi sayısı alınamadı</string>
+    <string name='home_author_followers_private'>Profil gizli</string>
+    <string name='home_author_favorites_unavailable'>Steam bu authors favoriler listesini yayınlamaz</string>
+    <string name='home_author_followers_rate_limited'>Steam istek sınırlaması uyguluyor; sonra tekrar deneyin</string>
+    <string name='home_author_login_required_to_view'>Görmek için Steam oturumu açın</string>
+    <string name='home_author_favorites_empty'>Bu üreticinin favorileri yok</string>
 </resources>

@@ -15,8 +15,8 @@
     <string name='settings_doh_latency_compact'>%1$d ms</string>
     <string name='settings_doh_unavailable_compact'>사용 불가</string>
     <string name='settings_doh_not_measured'>이 네트워크에서 측정되지 않음</string>
-    <string name='settings_doh_move_up'>%1$s 위로 이동</string>
-    <string name='settings_doh_move_down'>%1$s 아래로 이동</string>
+    <string name='settings_doh_move_up'>위로 이동</string>
+    <string name='settings_doh_move_down'>아래로 이동</string>
     <string name='settings_doh_more_actions'>%1$s에 대한 추가 작업</string>
     <string name='settings_doh_stat_available'>사용 가능</string>
     <string name='settings_doh_stat_fastest'>가장 빠름</string>
@@ -31,7 +31,7 @@
     <string name='settings_action_reset'>초기화</string>
     <string name='settings_action_cancel'>취소</string>
     <string name='settings_action_save_changes'>변경 사항 저장</string>
-    <string name='settings_action_delete_doh_url'>%1$s 삭제</string>
+    <string name='settings_action_delete_doh_url'>삭제</string>
     <string name='settings_enabled'>사용</string>
     <string name='settings_disabled'>사용 안 함</string>
     <string name='detail_composition_orientation_fix'>구성 레이어 뒤집힘 수정</string>
@@ -40,4 +40,21 @@
     <string name='settings_steam_service_access_description'>직접 액세스가 불완전할 때 Steam 서비스, GitHub 앱 업데이트 및 Discover 큐레이터 연결을 강화합니다</string>
     <string name='settings_doh_enabled_summary'>%1$d/%2$d 사용 중, 자동 선택을 관리하려면 탭하세요</string>
     <string name='settings_doh_url_placeholder'>https://dns.example/dns-query</string>
+    <string name='settings_interaction_haptics'>상호작용 진동</string>
+    <string name='settings_interaction_haptics_description'>하단 탐색 및 다운로드 버튼 탭 시 진동 제공</string>
+    <string name='home_download_cover'>커버 다운로드</string>
+    <string name='home_cover_saved_to_gallery'>커버를 앨범에 저장했습니다</string>
+    <string name='home_cover_save_failed'>커버 저장 실패</string>
+    <string name='home_title_copied'>제목을 복사했습니다</string>
+    <string name='home_author_tab_created'>제작</string>
+    <string name='home_author_tab_favorites'>보관</string>
+    <string name='home_author_followers'>팔로워</string>
+    <string name='home_author_published'>제작</string>
+    <string name='home_author_favorites_private'>비공개</string>
+    <string name='home_author_followers_unavailable'>팔로워 수를 가져올 수 없습니다</string>
+    <string name='home_author_followers_private'>프로필이 비공개입니다</string>
+    <string name='home_author_favorites_unavailable'>Steam이 이 작가의收藏 목록을 공개하지 않습니다</string>
+    <string name='home_author_followers_rate_limited'>Steam이 요청 빈도를 제한합니다. 잠시 후 다시 시도하세요</string>
+    <string name='home_author_login_required_to_view'>Steam에 로그인해야 확인할 수 있습니다</string>
+    <string name='home_author_favorites_empty'>이 작가의 선호 항목이 없습니다</string>
 </resources>
