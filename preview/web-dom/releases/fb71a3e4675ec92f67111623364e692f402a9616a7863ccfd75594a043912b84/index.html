@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark light">
+  <meta name="wallhub-source" content="fb71a3e4675ec92f67111623364e692f402a9616a7863ccfd75594a043912b84">
+  <title>WallHub Web Preview</title>
+  <script>
+    try {
+      const persisted = JSON.parse(localStorage.getItem('wallhub.preview.fake-backend') || 'null');
+      const preference = persisted?.settings?.themePreference || 'SYSTEM';
+      const light = preference === 'LIGHT' || (preference === 'SYSTEM' && matchMedia('(prefers-color-scheme: light)').matches);
+      document.documentElement.dataset.theme = light ? 'light' : 'dark';
+    } catch {}
+    const width = Math.round(window.visualViewport?.width ?? window.innerWidth);
+    document.documentElement.dataset.windowClass =
+      width < 600
+        ? 'compact'
+        : width < 840 ? 'medium' : 'expanded';
+  </script>
+  <link rel="stylesheet" href="/releases/fb71a3e4675ec92f67111623364e692f402a9616a7863ccfd75594a043912b84/assets/main-UMYBV6PE.css">
+  <script type="module" src="/releases/fb71a3e4675ec92f67111623364e692f402a9616a7863ccfd75594a043912b84/assets/main-YWMP2K47.js"></script>
+</head>
+<body>
+  <div id="app"></div>
+</body>
+</html>
