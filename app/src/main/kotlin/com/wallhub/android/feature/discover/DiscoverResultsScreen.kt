@@ -93,13 +93,10 @@ import com.wallhub.android.R
 import com.wallhub.android.core.designsystem.WallHubPageScaffold
 import com.wallhub.android.core.designsystem.WallHubEmptyState
 import com.wallhub.android.core.designsystem.LocalWallHubOverlayBottomClearance
-import com.wallhub.android.core.designsystem.WallHubActionSheetAction
-import com.wallhub.android.core.designsystem.WallHubActionSheetActionEmphasis
-import com.wallhub.android.core.designsystem.WallHubActionSheetHeader
-import com.wallhub.android.core.designsystem.WallHubActionSheetHost
-import com.wallhub.android.core.designsystem.WallHubActionSheetMetadataItem
-import com.wallhub.android.core.designsystem.WallHubActionSheetStat
 import com.wallhub.android.core.designsystem.WallHubActionSheetTrigger
+import com.wallhub.android.feature.quickaction.WorkshopQuickSheet
+import com.wallhub.android.feature.quickaction.rememberQuickSheetCopyFeedback
+import com.wallhub.android.feature.quickaction.rememberQuickSheetCoverSizePx
 import com.wallhub.android.core.designsystem.WallHubModalBottomSheet
 import com.wallhub.android.core.designsystem.WallHubSpacing
 import com.wallhub.android.core.designsystem.rememberWallHubActionSheetState
@@ -667,130 +664,21 @@ fun DiscoverResultsRoute(
                     }
                 }
             }
-            WallHubActionSheetHost(state = contextMenuState) { item ->
-                DiscoverResultsActionSheet(
-                    item = item,
-                    onDismiss = contextMenuState::dismiss,
-                    onOpenDetail = currentOpenDetail,
-                    onSearchAuthor = currentSearchAuthor,
-                    onDownload = { requested ->
-                        if (context.requiresLegacyPublicDownloadPermission()) {
-                            pendingDownload = requested
-                            storagePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                        } else {
-                            viewModel.download(requested)
-                        }
-                    },
-                )
+            val quickSheetItem = contextMenuState.activeItem
+            if (quickSheetItem != null) {
+                val copyFeedback = rememberQuickSheetCopyFeedback()
+                val quickSheetCoverSizePx = rememberQuickSheetCoverSizePx()
+                WorkshopQuickSheet.Scaffold(onDismiss = contextMenuState::dismiss) {
+                    WorkshopQuickSheet.Content(
+                        item = quickSheetItem,
+                        coverSizePx = quickSheetCoverSizePx,
+                        onCopyText = copyFeedback,
+                    )
+                }
             }
             SnackbarHost(
                 hostState = snackbarHostState,
                 modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp),
-            )
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun DiscoverResultsActionSheet(
-    item: WorkshopSummary,
-    onDismiss: () -> Unit,
-    onOpenDetail: (Long) -> Unit,
-    onSearchAuthor: (String) -> Unit,
-    onDownload: (WorkshopSummary) -> Unit,
-) {
-    val title = item.localizedTitle()
-    val author = item.localizedAuthor()
-    val context = LocalContext.current
-    val clipboard = LocalClipboardManager.current
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    WallHubModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp),
-        ) {
-            WallHubActionSheetHeader(
-                previewModel = item.previewUrl,
-                title = title,
-                subtitle = author,
-                contentDescription = title,
-                stats =
-                    buildList {
-                        item.subscriptions?.let { count ->
-                            add(WallHubActionSheetStat(formatCompactCount(count), Icons.Outlined.PeopleOutline))
-                        }
-                        item.favorites?.let { count ->
-                            add(WallHubActionSheetStat(formatCompactCount(count), Icons.Outlined.FavoriteBorder))
-                        }
-                        item.views?.let { count ->
-                            add(WallHubActionSheetStat(formatCompactCount(count), Icons.Outlined.Visibility))
-                        }
-                    },
-            )
-            WallHubActionSheetMetadataItem(
-                label = stringResource(R.string.home_wallpaper_title),
-                value = title,
-                icon = Icons.Outlined.ContentCopy,
-                onClick = {
-                    clipboard.setText(AnnotatedString(title))
-                    Toast.makeText(context, R.string.home_wallpaper_title_copied, Toast.LENGTH_SHORT).show()
-                    onDismiss()
-                },
-            )
-            WallHubActionSheetMetadataItem(
-                label = stringResource(R.string.home_author),
-                value = author,
-                icon = Icons.Outlined.PersonOutline,
-                onClick = {
-                    onDismiss()
-                    onSearchAuthor(item.creatorId ?: item.author)
-                },
-            )
-            WallHubActionSheetMetadataItem(
-                label = stringResource(R.string.home_project_id),
-                value = item.id.toString(),
-                icon = Icons.Outlined.ContentCopy,
-                onClick = {
-                    clipboard.setText(AnnotatedString(item.id.toString()))
-                    Toast.makeText(context, R.string.home_project_id_copied, Toast.LENGTH_SHORT).show()
-                    onDismiss()
-                },
-            )
-            WallHubActionSheetAction(
-                text = stringResource(R.string.home_download),
-                icon = Icons.Outlined.Download,
-                emphasis = WallHubActionSheetActionEmphasis.Primary,
-                onClick = {
-                    onDismiss()
-                    onDownload(item)
-                },
-            )
-            if (item.type == WorkshopType.VIDEO) {
-                WallHubActionSheetAction(
-                    text = stringResource(R.string.home_open_video_details),
-                    icon = Icons.Outlined.PlayArrow,
-                    onClick = {
-                        onDismiss()
-                        onOpenDetail(item.id)
-                    },
-                )
-            }
-            WallHubActionSheetAction(
-                text = stringResource(R.string.home_open_in_steam),
-                icon = Icons.AutoMirrored.Outlined.OpenInNew,
-                onClick = {
-                    onDismiss()
-                    val intent =
-                        Intent(
-                            Intent.ACTION_VIEW,
-                            Uri.parse("https://steamcommunity.com/sharedfiles/filedetails/?id=${item.id}"),
-                        )
-                    runCatching { context.startActivity(intent) }
-                        .onFailure { onOpenDetail(item.id) }
-                },
             )
         }
     }

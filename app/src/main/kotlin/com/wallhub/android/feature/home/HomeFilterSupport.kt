@@ -20,6 +20,7 @@ import com.wallhub.android.core.model.WorkshopType
 import java.util.Locale
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.PlayArrow
@@ -120,12 +121,30 @@ internal fun HomeCardAction.label(): String =
         },
     )
 
-internal fun HomeCardAction.icon() =
+/**
+ * The primary action label for the card's current state. [subscribed] is the card's combined
+ * "this is a subscription and it is live" flag, so only [HomeCardAction.SUBSCRIBE] ever takes the
+ * first branch: an achieved state is announced rather than a call to action.
+ */
+@Composable
+internal fun HomeCardAction.stateLabel(subscribed: Boolean): String =
+    if (subscribed) {
+        stringResource(R.string.home_subscribed)
+    } else {
+        label()
+    }
+
+/**
+ * The primary action icon. [subscribed] only matters for [HomeCardAction.SUBSCRIBE]: a subscribed
+ * card shows the check used by the quick sheet so the achieved state differs from the bell call to
+ * action at a glance, instead of swapping just one character of the label.
+ */
+internal fun HomeCardAction.icon(subscribed: Boolean) =
     when (this) {
         HomeCardAction.DOWNLOAD -> Icons.Outlined.Download
         HomeCardAction.PLAY_VIDEO -> Icons.Outlined.PlayArrow
         HomeCardAction.OPEN_STEAM -> Icons.AutoMirrored.Outlined.OpenInNew
-        HomeCardAction.SUBSCRIBE -> Icons.Outlined.Notifications
+        HomeCardAction.SUBSCRIBE -> if (subscribed) Icons.Outlined.Check else Icons.Outlined.Notifications
     }
 
 @Composable
