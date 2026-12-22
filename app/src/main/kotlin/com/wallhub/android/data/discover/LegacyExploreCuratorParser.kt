@@ -31,6 +31,8 @@ internal data class LegacyExploreItemDto(
     val priority: Float,
     val weight: Int,
     val sticky: Boolean,
+    val coverSubmission: String?,
+    val coverPolicy: String?,
 )
 
 internal data class ParsedCuratorMetadata(
@@ -123,6 +125,8 @@ internal object LegacyExploreCuratorParser {
             priority = (scalarFloat("priority") ?: 0f).coerceIn(MIN_PRIORITY, MAX_PRIORITY),
             weight = (scalarLong("weight") ?: 1L).coerceIn(1L, MAX_WEIGHT.toLong()).toInt(),
             sticky = scalarBoolean("sticky") ?: false,
+            coverSubmission = scalarString("coversubmission")?.takeIf(::isWorkshopId),
+            coverPolicy = scalarString("coverpolicy"),
         )
     }
 
@@ -134,13 +138,22 @@ internal object LegacyExploreCuratorParser {
                 "creator" -> DiscoverCuratorCategory.CREATOR
                 "keyword" -> DiscoverCuratorCategory.KEYWORD
                 "collection" -> DiscoverCuratorCategory.COLLECTION
+                "genre" -> DiscoverCuratorCategory.GENRE
+                "misc" -> DiscoverCuratorCategory.MISC
+                "highlight" -> DiscoverCuratorCategory.HIGHLIGHT
                 else -> return null
             }
         val subject =
             when (category) {
-                DiscoverCuratorCategory.CREATOR -> dto.itemId?.takeIf(::isSteamId)
+                DiscoverCuratorCategory.CREATOR, DiscoverCuratorCategory.HIGHLIGHT ->
+                    dto.itemId?.takeIf(::isSteamId)
                 DiscoverCuratorCategory.COLLECTION -> dto.itemId?.takeIf(::isWorkshopId)
                 DiscoverCuratorCategory.KEYWORD -> dto.keyword?.trim()?.takeIf(String::isNotEmpty)
+                // Genre and misc rails carry no keyword: the official genre rail is identified
+                // by its tag, so the first include tag is the subject when present.
+                DiscoverCuratorCategory.GENRE, DiscoverCuratorCategory.MISC ->
+                    (dto.includeTags.firstOrNull() ?: dto.tags.firstOrNull())?.takeIf(String::isNotBlank)
+                        ?: "anon"
             } ?: return null
         val queryIdentity = dto.queryTypes.joinToString(",").ifBlank { "default" }
         return DiscoverCuratorDescriptor(
@@ -161,6 +174,8 @@ internal object LegacyExploreCuratorParser {
             priority = dto.priority,
             weight = dto.weight,
             sticky = dto.sticky,
+            coverSubmission = dto.coverSubmission,
+            coverPolicy = dto.coverPolicy,
         )
     }
 

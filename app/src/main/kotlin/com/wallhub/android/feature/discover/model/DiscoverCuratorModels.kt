@@ -12,6 +12,9 @@ enum class DiscoverCuratorCategory {
     CREATOR,
     KEYWORD,
     COLLECTION,
+    GENRE,
+    MISC,
+    HIGHLIGHT,
 }
 
 enum class DiscoverMetadataSource {
@@ -39,6 +42,10 @@ data class DiscoverCuratorDescriptor(
     val priority: Float = 0f,
     val weight: Int = 1,
     val sticky: Boolean = false,
+    /** Curated cover item (Workshop id) the official client shows directly on the rail. */
+    val coverSubmission: String? = null,
+    /** Manifest cover policy: first_result / collection_first_eligible / auto. */
+    val coverPolicy: String? = null,
 )
 
 data class DiscoverMetadataSnapshot(

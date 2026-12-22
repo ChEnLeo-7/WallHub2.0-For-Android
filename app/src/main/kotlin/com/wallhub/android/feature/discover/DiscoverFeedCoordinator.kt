@@ -60,7 +60,7 @@ class DiscoverFeedCoordinator
         override suspend fun prepareStaticGeneration(generation: Long): DiscoverGeneration {
             val preferences = settingsRepository.preferences.first()
             val candidates =
-                genericFallbackSpecs(
+                discoverStaticFallbackSpecs(
                     preferences.steamWorkshopDataSource,
                     preferences.matureContentEnabled,
                 ).distinctBy(DiscoverRailSpec::id)
@@ -88,11 +88,34 @@ class DiscoverFeedCoordinator
             snapshot: com.wallhub.android.feature.discover.model.DiscoverMetadataSnapshot,
         ): DiscoverGeneration {
             val preferences = settingsRepository.preferences.first()
-            val candidates =
+            val manifestSpecs =
                 snapshot.descriptors
                     .flatMap { descriptor ->
                         descriptor.toRailSpecs(preferences.steamWorkshopDataSource, preferences.matureContentEnabled)
                     }.distinctBy(DiscoverRailSpec::id)
+            // Official presentation merges the static rail group under the manifest; the
+            // manifest order wins, and static genre/collection rails duplicate to a manifest
+            // entry are dropped.
+            val manifestGenres =
+                snapshot.descriptors
+                    .filter { it.category == com.wallhub.android.feature.discover.model.DiscoverCuratorCategory.GENRE || it.category == com.wallhub.android.feature.discover.model.DiscoverCuratorCategory.MISC }
+                    .flatMap { it.includeTags + it.tags }
+                    .map { it.trim().lowercase(Locale.ROOT) }
+                    .toSet()
+            val manifestCollectionIds =
+                snapshot.descriptors
+                    .filter { it.category == com.wallhub.android.feature.discover.model.DiscoverCuratorCategory.COLLECTION }
+                    .mapNotNull { it.itemId?.toLongOrNull() }
+                    .toSet()
+            val staticSpecs =
+                discoverStaticFallbackSpecs(preferences.steamWorkshopDataSource, preferences.matureContentEnabled)
+                    .filterNot { spec ->
+                        spec.category == DiscoverCategory.GENRE &&
+                            spec.titleArgument?.trim()?.lowercase(Locale.ROOT) in manifestGenres
+                    }.filterNot { spec ->
+                        spec.queryPlan.collectionId != null && spec.queryPlan.collectionId in manifestCollectionIds
+                    }
+            val candidates = (manifestSpecs + staticSpecs).distinctBy(DiscoverRailSpec::id)
             return rankGeneration(generation, candidates, snapshot.source, snapshot.version)
         }
 
@@ -145,7 +168,26 @@ class DiscoverFeedCoordinator
             repeat(MAX_RAIL_ATTEMPTS) { attempt ->
                 attempts = attempt + 1
                 try {
-                    val candidates = loadCandidates(spec)
+                    val rawCandidates = loadCandidates(spec)
+                    // D10: keyword rails (and the genre rails they share semantics with) are
+                    // shuffled whole and the top slice is shown, the official presentation.
+                    // D7: creator rails carry the official randomize semantics client-side.
+                    val candidates =
+                        when (spec.category) {
+                            DiscoverCategory.CREATOR ->
+                                // D7 fallback: when the transport carried vote counts (the
+                                // backup channel does), re-sort by votes descending; the
+                                // official randomize semantics otherwise apply client-side.
+                                if (rawCandidates.isNotEmpty() && rawCandidates.all { it.votes != null }) {
+                                    rawCandidates.sortedByDescending { it.votes }
+                                } else {
+                                    rawCandidates.shuffled(Random(generation xor spec.id.hashCode().toLong()))
+                                }
+                            DiscoverCategory.KEYWORD,
+                            DiscoverCategory.GENRE,
+                            -> rawCandidates.shuffled(Random(generation xor spec.id.hashCode().toLong()))
+                            else -> rawCandidates
+                        }
                     val selected =
                         metadataResolver.enrichWallpapers(
                             selectDiscoverCandidates(spec, candidates, excludedIds),
@@ -189,7 +231,10 @@ class DiscoverFeedCoordinator
         }
 
         private suspend fun loadCandidates(spec: DiscoverRailSpec): List<com.wallhub.android.core.model.WorkshopSummary> {
-            val baseQuery = spec.queryPlan.query ?: WorkshopBrowseQuery()
+            // Collection plans carry no query; the Discover default runs the light criteria so
+            // the collection path's mandatory gate adds no non-official type/rating/NSFW
+            // filtering on top of the official collection read.
+            val baseQuery = spec.queryPlan.query ?: WorkshopBrowseQuery(discoverLightCriteria = true)
             if (spec.queryPlan.query == null && spec.queryPlan.collectionId == null) return emptyList()
             val recipe =
                 DiscoverPageRecipe(
@@ -215,17 +260,27 @@ class DiscoverFeedCoordinator
             startedAt: Long,
         ): DiscoverRailLoadResult = coroutineScope {
             val children = sampleFeaturedChildren(spec.children, generation, spec.id)
+            // D5: curator-specified covers (coversubmission) resolve through the shared batch
+            // detail channel; the first_result strategy stays the fallback.
+            val curatorCoverIds = children.mapNotNull { it.coverSubmission }.distinct()
+            val curatorCovers =
+                if (curatorCoverIds.isEmpty()) emptyMap() else metadataResolver.resolveCoverSummaries(curatorCoverIds)
             val candidates =
                 children
                     .map { child ->
                         async {
                             val items = discoverOptional { loadCandidates(child) }.orEmpty()
+                            val curatedCover =
+                                child.coverSubmission
+                                    ?.takeIf { child.coverPolicy != "first_result" }
+                                    ?.let(curatorCovers::get)
                             val cover =
-                                items.firstOrNull { candidate ->
-                                    candidate.id !in excludedIds &&
-                                        (!child.qualityRules.requirePreview || !candidate.previewUrl.isNullOrBlank()) &&
-                                        (!child.qualityRules.requireKnownType || candidate.type != WorkshopType.UNKNOWN)
-                                } ?: return@async null
+                                curatedCover
+                                    ?: items.firstOrNull { candidate ->
+                                        candidate.id !in excludedIds &&
+                                            (!child.qualityRules.requirePreview || !candidate.previewUrl.isNullOrBlank()) &&
+                                            (!child.qualityRules.requireKnownType || candidate.type != WorkshopType.UNKNOWN)
+                                    } ?: return@async null
                             DiscoverFeaturedCandidate(child, cover)
                         }
                     }.awaitAll()
@@ -274,10 +329,14 @@ class DiscoverFeedCoordinator
                 if (!plan.isExecutable) return@mapNotNull null
                 val category =
                     when (category) {
-                        DiscoverCuratorCategory.CREATOR -> DiscoverCategory.CREATOR
+                        DiscoverCuratorCategory.CREATOR, DiscoverCuratorCategory.HIGHLIGHT -> DiscoverCategory.CREATOR
                         DiscoverCuratorCategory.KEYWORD -> DiscoverCategory.KEYWORD
                         DiscoverCuratorCategory.COLLECTION -> DiscoverCategory.COLLECTION
+                        DiscoverCuratorCategory.GENRE -> DiscoverCategory.GENRE
+                        DiscoverCuratorCategory.MISC -> DiscoverCategory.GENRE
                     }
+                val genreTitle =
+                    (includeTags.firstOrNull() ?: tags.firstOrNull())?.takeIf(String::isNotBlank)
                 DiscoverRailSpec(
                     id = "$stableId:${plan.semantic}",
                     category = category,
@@ -286,9 +345,12 @@ class DiscoverFeedCoordinator
                         when (category) {
                             DiscoverCategory.CREATOR -> DiscoverTitleKind.CREATOR
                             DiscoverCategory.COLLECTION -> DiscoverTitleKind.COLLECTION
+                            DiscoverCategory.GENRE -> DiscoverTitleKind.GENRE
                             else -> DiscoverTitleKind.KEYWORD
                         },
-                    titleArgument = keyword ?: itemId,
+                    titleArgument = keyword ?: genreTitle ?: itemId,
+                    coverSubmission = coverSubmission?.toLongOrNull()?.takeIf { it > 0L },
+                    coverPolicy = coverPolicy,
                     diversityTags = (tags + includeTags + dependentTags).mapTo(linkedSetOf()) { it.lowercase(Locale.ROOT) },
                     queryPlan = plan,
                     priority = priority.coerceIn(-5f, 10f) + CURATOR_PRIORITY_BONUS,
@@ -344,108 +406,276 @@ class DiscoverFeedCoordinator
                 children = children,
             )
 
-        private fun genericFallbackSpecs(
-            dataSource: SteamWorkshopDataSource,
-            allowNsfw: Boolean,
-        ): List<DiscoverRailSpec> =
-            listOf(
-                staticSpec(
-                    id = "static:recent-approved",
-                    titleKind = DiscoverTitleKind.RECENT_APPROVED,
-                    semantic = "most_recent",
-                    query = WorkshopBrowseQuery(sort = WorkshopSort.MOST_RECENT, officialTags = setOf("Approved"), excludedTags = setOf("Unspecified"), allowNsfw = allowNsfw),
-                    diversityTags = setOf("approved", "recent"),
-                    priority = 10f,
-                    sticky = true,
-                ),
-                staticSpec(
-                    id = "static:trend-month-approved",
-                    titleKind = DiscoverTitleKind.TRENDING_MONTH,
-                    semantic = "trend_month",
-                    query = WorkshopBrowseQuery(sort = WorkshopSort.TRENDING, days = 30, officialTags = setOf("Approved"), allowNsfw = allowNsfw),
-                    diversityTags = setOf("approved", "trending"),
-                    priority = 9.5f,
-                    sticky = true,
-                ),
-                staticSpec(
-                    id = "static:mobile-approved",
-                    titleKind = DiscoverTitleKind.MOBILE,
-                    semantic = "most_recent",
-                    query = WorkshopBrowseQuery(
-                        sort = WorkshopSort.MOST_RECENT,
-                        officialTags = setOf("Approved"),
-                        types = setOf(WorkshopType.SCENE, WorkshopType.VIDEO),
-                        requiredTagGroups = listOf(setOf("Scene", "Video")),
-                        mobileCompatibleOnly = true,
-                        allowNsfw = allowNsfw,
-                    ),
-                    diversityTags = setOf("approved", "mobile"),
-                    priority = 8.5f,
-                ),
-                staticSpec(
-                    id = "static:audio-responsive",
-                    titleKind = DiscoverTitleKind.AUDIO_RESPONSIVE,
-                    semantic = "trend_year",
-                    query = WorkshopBrowseQuery(sort = WorkshopSort.TRENDING, days = 365, officialTags = setOf("Audio responsive"), allowNsfw = allowNsfw),
-                    diversityTags = setOf("audio responsive"),
-                    priority = 7.5f,
-                ),
-                staticSpec(
-                    id = "static:trend-year-approved",
-                    titleKind = DiscoverTitleKind.TRENDING_YEAR,
-                    semantic = "trend_year",
-                    query = WorkshopBrowseQuery(sort = WorkshopSort.TRENDING, days = 365, officialTags = setOf("Approved"), allowNsfw = allowNsfw),
-                    diversityTags = setOf("approved", "year"),
-                    priority = 7f,
-                ),
-            ).map { spec ->
-                val degradation =
-                    if (dataSource == SteamWorkshopDataSource.COMMUNITY_HTML && spec.queryPlan.query?.requiredTagGroups?.isNotEmpty() == true) {
-                        setOf(DiscoverQueryDegradation.COMMUNITY_TAG_GROUPS_CLIENT_FILTERED)
-                    } else {
-                        emptySet()
-                    }
-                spec.copy(
-                    queryPlan =
-                        spec.queryPlan.copy(
-                            clientRequiredTagGroups =
-                                if (degradation.isEmpty()) emptyList() else spec.queryPlan.query?.requiredTagGroups.orEmpty(),
-                            query =
-                                if (degradation.isEmpty()) spec.queryPlan.query else spec.queryPlan.query?.copy(requiredTagGroups = emptyList()),
-                            fidelity = if (degradation.isEmpty()) DiscoverQueryFidelity.EXACT else DiscoverQueryFidelity.DEGRADED,
-                            degradations = degradation,
-                        ),
-                )
-            }
+    }
 
-        private fun staticSpec(
-            id: String,
-            titleKind: DiscoverTitleKind,
-            semantic: String,
-            query: WorkshopBrowseQuery,
-            diversityTags: Set<String>,
-            priority: Float,
-            sticky: Boolean = false,
-        ) = DiscoverRailSpec(
-            id = id,
-            category = DiscoverCategory.WALLPAPER,
-            semantic = semantic,
-            titleKind = titleKind,
-            diversityTags = diversityTags,
+/**
+ * The official static rail group, transcribed from the interface script's
+ * getStaticExploreQueries: the four Approved rails (unified portrait-resolution
+ * exclusion), the audio-responsive single rail, the 18 genre rails, and the seasonal
+ * collection rails injected by the current date. All rails run the Discover light tag
+ * criteria; trend rails carry explicit creation windows (D1).
+ */
+internal fun discoverStaticFallbackSpecs(
+    dataSource: SteamWorkshopDataSource,
+    allowNsfw: Boolean,
+    nowMillis: Long = System.currentTimeMillis(),
+): List<DiscoverRailSpec> {
+    val portraitExclusions =
+        setOf(
+            "Portrait Standard Definition",
+            "Portrait 720 x 1280",
+            "Portrait 1080 x 1920",
+            "Portrait 1440 x 2560",
+            "Portrait 2160 x 3840",
+        )
+    val nowSeconds = nowMillis / 1_000L
+    fun trendQuery(semantic: String, days: Int, excluded: Set<String>): WorkshopBrowseQuery =
+        WorkshopBrowseQuery(
+            sort = WorkshopSort.TRENDING,
+            days = days,
+            officialTags = setOf("Approved"),
+            excludedTags = excluded,
+            createdAfterEpochSeconds = nowSeconds - days * 86_400L,
+            discoverLightCriteria = true,
+            allowNsfw = allowNsfw,
+        )
+
+    val approvedRails =
+        listOf(
+            DiscoverRailSpec(
+                id = "static:recent-approved",
+                category = DiscoverCategory.WALLPAPER,
+                semantic = "most_recent",
+                titleKind = DiscoverTitleKind.RECENT_APPROVED,
+                diversityTags = setOf("approved", "recent"),
+                queryPlan =
+                    DiscoverQueryPlan(
+                        descriptorId = "static:recent-approved",
+                        semantic = "most_recent",
+                        query =
+                            WorkshopBrowseQuery(
+                                sort = WorkshopSort.MOST_RECENT,
+                                officialTags = setOf("Approved"),
+                                excludedTags = portraitExclusions,
+                                discoverLightCriteria = true,
+                                allowNsfw = allowNsfw,
+                            ),
+                        fidelity = DiscoverQueryFidelity.EXACT,
+                    ),
+                priority = 1f,
+                weight = 1,
+                sticky = true,
+                source = DiscoverSpecSource.GENERIC_FALLBACK,
+                drillDown = DiscoverDrillDown.FULL_QUERY_RESULTS,
+            ),
+            DiscoverRailSpec(
+                id = "static:trend-month-approved",
+                category = DiscoverCategory.WALLPAPER,
+                semantic = "trend_month",
+                titleKind = DiscoverTitleKind.TRENDING_MONTH,
+                diversityTags = setOf("approved", "trending"),
+                queryPlan =
+                    DiscoverQueryPlan(
+                        descriptorId = "static:trend-month-approved",
+                        semantic = "trend_month",
+                        query = trendQuery("trend_month", 31, portraitExclusions),
+                        fidelity = DiscoverQueryFidelity.EXACT,
+                    ),
+                priority = 0.9f,
+                weight = 1,
+                sticky = true,
+                source = DiscoverSpecSource.GENERIC_FALLBACK,
+                drillDown = DiscoverDrillDown.FULL_QUERY_RESULTS,
+            ),
+            DiscoverRailSpec(
+                id = "static:trend-year-approved",
+                category = DiscoverCategory.WALLPAPER,
+                semantic = "trend_year",
+                titleKind = DiscoverTitleKind.TRENDING_YEAR,
+                diversityTags = setOf("approved", "year"),
+                queryPlan =
+                    DiscoverQueryPlan(
+                        descriptorId = "static:trend-year-approved",
+                        semantic = "trend_year",
+                        query = trendQuery("trend_year", 365, portraitExclusions),
+                        fidelity = DiscoverQueryFidelity.EXACT,
+                    ),
+                priority = 0f,
+                weight = 1,
+                sticky = false,
+                source = DiscoverSpecSource.GENERIC_FALLBACK,
+                drillDown = DiscoverDrillDown.FULL_QUERY_RESULTS,
+            ),
+            DiscoverRailSpec(
+                id = "static:mobile-approved",
+                category = DiscoverCategory.WALLPAPER,
+                semantic = "most_recent",
+                titleKind = DiscoverTitleKind.MOBILE,
+                diversityTags = setOf("approved", "mobile"),
+                queryPlan =
+                    DiscoverQueryPlan(
+                        descriptorId = "static:mobile-approved",
+                        semantic = "most_recent",
+                        query =
+                            WorkshopBrowseQuery(
+                                sort = WorkshopSort.MOST_RECENT,
+                                officialTags = setOf("Approved"),
+                                excludedTags = setOf("Unspecified"),
+                                requiredTagGroups = listOf(portraitExclusions),
+                                discoverLightCriteria = true,
+                                allowNsfw = allowNsfw,
+                            ),
+                        fidelity = DiscoverQueryFidelity.EXACT,
+                    ),
+                priority = 0.5f,
+                weight = 1,
+                sticky = false,
+                source = DiscoverSpecSource.GENERIC_FALLBACK,
+                drillDown = DiscoverDrillDown.FULL_QUERY_RESULTS,
+            ),
+            DiscoverRailSpec(
+                id = "static:audio-responsive",
+                category = DiscoverCategory.WALLPAPER,
+                semantic = "trend_year",
+                titleKind = DiscoverTitleKind.AUDIO_RESPONSIVE,
+                diversityTags = setOf("audio responsive"),
+                queryPlan =
+                    DiscoverQueryPlan(
+                        descriptorId = "static:audio-responsive",
+                        semantic = "trend_year",
+                        query =
+                            WorkshopBrowseQuery(
+                                sort = WorkshopSort.TRENDING,
+                                days = 365,
+                                officialTags = setOf("Audio responsive"),
+                                excludedTags = setOf("Relaxing", "Anime", "CGI", "Game"),
+                                createdAfterEpochSeconds = nowSeconds - 365 * 86_400L,
+                                discoverLightCriteria = true,
+                                allowNsfw = allowNsfw,
+                            ),
+                        fidelity = DiscoverQueryFidelity.EXACT,
+                    ),
+                priority = 0f,
+                weight = 1,
+                sticky = false,
+                source = DiscoverSpecSource.GENERIC_FALLBACK,
+                drillDown = DiscoverDrillDown.FULL_QUERY_RESULTS,
+            ),
+        )
+
+    val genreRails =
+        OFFICIAL_GENRE_RAILS.map { genre ->
+            // "MMD+Anime" is the official dual-tag genre rail.
+            val genreTags = genre.split("+").map(String::trim).filter(String::isNotBlank).toSet()
+            DiscoverRailSpec(
+                id = "static:genre:${genre.lowercase(Locale.ROOT)}",
+                category = DiscoverCategory.GENRE,
+                semantic = "top_rated",
+                titleKind = DiscoverTitleKind.GENRE,
+                titleArgument = genre,
+                diversityTags = genreTags.mapTo(linkedSetOf()) { it.lowercase(Locale.ROOT) },
+                queryPlan =
+                    DiscoverQueryPlan(
+                        descriptorId = "static:genre:${genre.lowercase(Locale.ROOT)}",
+                        semantic = "top_rated",
+                        query =
+                            WorkshopBrowseQuery(
+                                sort = WorkshopSort.TOP_RATED,
+                                tags = genreTags,
+                                excludedTags = setOf("Unspecified"),
+                                discoverLightCriteria = true,
+                                allowNsfw = allowNsfw,
+                            ),
+                        fidelity = DiscoverQueryFidelity.EXACT,
+                    ),
+                priority = 0f,
+                weight = 1,
+                sticky = false,
+                source = DiscoverSpecSource.GENERIC_FALLBACK,
+                drillDown = DiscoverDrillDown.FULL_QUERY_RESULTS,
+            )
+        }
+
+    val seasonalRails =
+        SEASONAL_COLLECTION_RAILS.filter { it.isActive(nowMillis) }.map { season ->
+            DiscoverRailSpec(
+                id = "static:season:${season.id}",
+                category = DiscoverCategory.COLLECTION,
+                semantic = "collection",
+                titleKind = season.titleKind,
+                diversityTags = setOf("curated", "seasonal"),
+                queryPlan =
+                    DiscoverQueryPlan(
+                        descriptorId = "static:season:${season.id}",
+                        semantic = "collection",
+                        query = null,
+                        collectionId = season.id,
+                        fidelity = DiscoverQueryFidelity.EXACT,
+                    ),
+                coverSubmission = season.id,
+                priority = 0f,
+                weight = 1,
+                sticky = true,
+                source = DiscoverSpecSource.GENERIC_FALLBACK,
+                drillDown = DiscoverDrillDown.COLLECTION_RESULTS,
+            )
+        }
+
+    val baseRails = approvedRails + genreRails + seasonalRails
+    return baseRails.map { spec ->
+        val degradation =
+            if (dataSource == SteamWorkshopDataSource.COMMUNITY_HTML && spec.queryPlan.query?.requiredTagGroups?.isNotEmpty() == true) {
+                setOf(DiscoverQueryDegradation.COMMUNITY_TAG_GROUPS_CLIENT_FILTERED)
+            } else {
+                emptySet()
+            }
+        spec.copy(
             queryPlan =
-                DiscoverQueryPlan(
-                    descriptorId = id,
-                    semantic = semantic,
-                    query = query,
-                    fidelity = DiscoverQueryFidelity.EXACT,
+                spec.queryPlan.copy(
+                    clientRequiredTagGroups =
+                        if (degradation.isEmpty()) emptyList() else spec.queryPlan.query?.requiredTagGroups.orEmpty(),
+                    query =
+                        if (degradation.isEmpty()) spec.queryPlan.query else spec.queryPlan.query?.copy(requiredTagGroups = emptyList()),
+                    fidelity = if (degradation.isEmpty()) DiscoverQueryFidelity.EXACT else DiscoverQueryFidelity.DEGRADED,
+                    degradations = degradation,
                 ),
-            priority = priority,
-            weight = 1,
-            sticky = sticky,
-            source = DiscoverSpecSource.GENERIC_FALLBACK,
-            drillDown = DiscoverDrillDown.FULL_QUERY_RESULTS,
         )
     }
+}
+
+private val OFFICIAL_GENRE_RAILS =
+    listOf(
+        "Abstract", "Animal", "Anime", "Cartoon", "Cyberpunk", "Fantasy", "Game",
+        "Landscape", "Medieval", "MMD+Anime", "Nature", "Pixel art", "Retro",
+        "Sci-fi", "Sports", "Technology", "Vehicle", "Memes",
+    )
+
+private data class SeasonalCollectionRail(
+    val id: Long,
+    val titleKind: DiscoverTitleKind,
+    val fromMonthDay: java.time.MonthDay,
+    val toMonthDay: java.time.MonthDay,
+) {
+    fun isActive(nowMillis: Long): Boolean {
+        val date = java.time.Instant.ofEpochMilli(nowMillis).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+        val today = java.time.MonthDay.of(date.monthValue, date.dayOfMonth)
+        return if (fromMonthDay <= toMonthDay) {
+            today >= fromMonthDay && today <= toMonthDay
+        } else {
+            // Winter wraps the year boundary (12/1 - 1/31).
+            today >= fromMonthDay || today <= toMonthDay
+        }
+    }
+}
+
+private val SEASONAL_COLLECTION_RAILS =
+    listOf(
+        SeasonalCollectionRail(1884277090L, DiscoverTitleKind.SEASONAL_SPRING, java.time.MonthDay.of(3, 20), java.time.MonthDay.of(4, 20)),
+        SeasonalCollectionRail(1884277844L, DiscoverTitleKind.SEASONAL_SUMMER, java.time.MonthDay.of(6, 19), java.time.MonthDay.of(7, 31)),
+        SeasonalCollectionRail(1884263373L, DiscoverTitleKind.SEASONAL_FALL, java.time.MonthDay.of(9, 23), java.time.MonthDay.of(10, 23)),
+        SeasonalCollectionRail(1873353144L, DiscoverTitleKind.SEASONAL_HALLOWEEN, java.time.MonthDay.of(10, 24), java.time.MonthDay.of(11, 2)),
+        SeasonalCollectionRail(1884258271L, DiscoverTitleKind.SEASONAL_WINTER, java.time.MonthDay.of(12, 1), java.time.MonthDay.of(1, 31)),
+    )
 
 private fun selectDiscoverCandidates(
     spec: DiscoverRailSpec,
@@ -520,6 +750,10 @@ private fun rankSpecs(
             val unseenTagCount = spec.diversityTags.count { tagCounts.getOrDefault(it, 0) == 0 }
             val repeatedTagCount = spec.diversityTags.count { tagCounts.getOrDefault(it, 0) > 0 }
             spec.priority +
+                // The official table leaves most static priorities unspecified; stickiness is
+                // the official pinning signal, so sticky generic rails get a small ranking
+                // bonus without touching the documented priority data.
+                (if (spec.sticky && spec.source == DiscoverSpecSource.GENERIC_FALLBACK) STICKY_STATIC_RANK_BONUS else 0f) +
                 ln(spec.weight.coerceAtLeast(1).toFloat() + 1f) * WEIGHT_FACTOR +
                 feedbackAdjustments.getOrDefault(spec.feedbackKey, 0f) +
                 (if (categoryCounts.getOrDefault(spec.category, 0) == 0) CATEGORY_COVERAGE_BONUS else 0f) +
@@ -581,5 +815,6 @@ private const val TAG_REPETITION_PENALTY = -0.15f
 private const val SUBJECT_REPETITION_PENALTY = -0.75f
 private const val RELATED_TOPIC_FEEDBACK_FACTOR = 0.15f
 private const val SHOWCASE_PRIORITY_BONUS = 1f
+private const val STICKY_STATIC_RANK_BONUS = 2f
 private const val DISCOVER_FEATURED_ITEM_COUNT = 8
 private const val DISCOVER_FEATURED_RESOLUTION_COUNT = 8

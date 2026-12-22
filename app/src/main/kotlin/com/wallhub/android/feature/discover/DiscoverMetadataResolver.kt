@@ -82,6 +82,21 @@ class DiscoverMetadataResolver
                 .filterValues { it.displayName.isNotBlank() }
         }
 
+        /**
+         * D5: resolves curator-specified cover items (coversubmission) through the same
+         * bounded batch detail channel the collection titles use, so a featured rail can
+         * show the official cover instead of a sub-query's first result.
+         */
+        internal suspend fun resolveCoverSummaries(workshopIds: List<Long>): Map<Long, WorkshopSummary> {
+            val ids = workshopIds.filter { it > 0L }.distinct()
+            if (ids.isEmpty()) return emptyMap()
+            val batch = metadataOrNull { unifiedWorkshopRepository.getPublicDetailsResult(ids) } ?: return emptyMap()
+            return batch.outcomes.mapNotNull { (id, outcome) ->
+                val summary = (outcome as? CmPublicDetailResult.Available)?.detail?.summary ?: return@mapNotNull null
+                id to summary
+            }.toMap()
+        }
+
         private suspend fun resolveCollectionTitles(collectionIds: List<Long>): Map<Long, String> {
             if (collectionIds.isEmpty()) return emptyMap()
             val batch = metadataOrNull { unifiedWorkshopRepository.getPublicDetailsResult(collectionIds) } ?: return emptyMap()

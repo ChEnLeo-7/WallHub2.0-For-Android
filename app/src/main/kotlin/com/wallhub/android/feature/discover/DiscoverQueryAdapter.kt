@@ -137,7 +137,7 @@ class DiscoverQueryAdapter
             val semantic = rawSemantic.trim().lowercase(Locale.ROOT)
             val sortAndDays = semantic.toSortAndDays()
                 ?: return unsupportedPlan(descriptor, semantic, DiscoverQueryDegradation.UNKNOWN_QUERY_TYPE)
-            val isCreator = category == CATEGORY_CREATOR
+            val isCreator = category == CATEGORY_CREATOR || category == CATEGORY_HIGHLIGHT
             val requiredTagGroups = descriptor.requiredTagGroups.map(List<String>::toSet).filter(Set<String>::isNotEmpty)
             val degradations = linkedSetOf<DiscoverQueryDegradation>()
             var createdAfter = descriptor.timestampStart
@@ -172,20 +172,44 @@ class DiscoverQueryAdapter
                 degradations += DiscoverQueryDegradation.EXACT_KEYWORD_USES_QUOTED_SEARCH
             }
 
+            // D1: trend semantics carry an explicit creation window so the CM SDK path
+            // (which only accepts the DEFAULT trend window) still answers within the
+            // official window. The community HTML path keeps consuming `days`.
+            val trendDays = semantic.toTrendWindowDays()
+            if (trendDays != null && createdAfter == null) {
+                createdAfter = System.currentTimeMillis() / 1_000L - trendDays * 86_400L
+            }
+
+            // D7: creator rails prefer the CM search path ordered by published votes,
+            // carried as an author: search text; the author-items API stays the fallback.
+            val creatorVotes =
+                isCreator &&
+                    descriptor.queryTypes.any { it.trim().lowercase(Locale.ROOT) == SEMANTIC_PUBLISHED_VOTES }
+            val searchKind =
+                when {
+                    isCreator && creatorVotes -> "author:${descriptor.itemId.orEmpty()}"
+                    else -> descriptor.keyword.orEmpty()
+                }
+            // D6: every Discover rail runs the official light tag criteria; genre rails
+            // additionally exclude Unspecified, exactly like the official genre rails.
+            val excludedTags = descriptor.excludeTags.toNormalizedTagSet().toMutableSet()
+            if (category == CATEGORY_GENRE || category == CATEGORY_MISC) excludedTags += "Unspecified"
+
             val query = WorkshopBrowseQuery(
                 page = page,
                 pageSize = pageSize,
-                searchText = descriptor.keyword.orEmpty(),
+                searchText = searchKind,
                 creatorId = descriptor.itemId.takeIf { isCreator },
                 // Descriptor tags classify the rail for diversity scoring; only includetags filter Workshop results.
                 tags = descriptor.includeTags.toNormalizedTagSet(),
-                excludedTags = descriptor.excludeTags.toNormalizedTagSet(),
+                excludedTags = excludedTags,
                 requiredTagGroups = transportTagGroups,
                 days = sortAndDays.second,
                 exactPhrase = descriptor.exact,
-                sort = sortAndDays.first,
+                sort = if (creatorVotes) WorkshopSort.MOST_VOTES else sortAndDays.first,
                 createdAfterEpochSeconds = createdAfter,
                 createdBeforeEpochSeconds = createdBefore,
+                discoverLightCriteria = true,
             )
             return DiscoverQueryPlan(
                 descriptorId = descriptor.stableId,
@@ -229,11 +253,23 @@ class DiscoverQueryAdapter
 
 private fun String.toSortAndDays(): Pair<WorkshopSort, Int>? =
     when (this) {
-        SEMANTIC_TREND_MONTH -> WorkshopSort.TRENDING to 30
-        SEMANTIC_TREND_YEAR -> WorkshopSort.TRENDING to 365
+        SEMANTIC_TREND_MONTH -> WorkshopSort.TRENDING to TREND_MONTH_DAYS
+        SEMANTIC_TREND_YEAR -> WorkshopSort.TRENDING to TREND_YEAR_DAYS
+        SEMANTIC_TREND_WEEK -> WorkshopSort.TRENDING to TREND_WEEK_DAYS
+        SEMANTIC_TREND_TODAY -> WorkshopSort.TRENDING to TREND_TODAY_DAYS
         SEMANTIC_PUBLISHED_VOTES -> WorkshopSort.MOST_VOTES to 0
         SEMANTIC_PUBLISHED_DESC, SEMANTIC_MOST_RECENT -> WorkshopSort.MOST_RECENT to 0
         SEMANTIC_TOP_RATED -> WorkshopSort.TOP_RATED to 0
+        else -> null
+    }
+
+/** D1: the official native trend windows, in days; null for non-trend semantics. */
+internal fun String.toTrendWindowDays(): Int? =
+    when (this) {
+        SEMANTIC_TREND_TODAY -> TREND_TODAY_DAYS
+        SEMANTIC_TREND_WEEK -> TREND_WEEK_DAYS
+        SEMANTIC_TREND_MONTH -> TREND_MONTH_DAYS
+        SEMANTIC_TREND_YEAR -> TREND_YEAR_DAYS
         else -> null
     }
 
@@ -248,10 +284,21 @@ private const val STATIC_RECENT_POSITIVE_ID = "static:recent-positive"
 private const val STATIC_MOBILE_ESSENTIALS_ID = "static:mobile-essentials"
 private const val CATEGORY_CREATOR = "creator"
 private const val CATEGORY_COLLECTION = "collection"
+private const val CATEGORY_GENRE = "genre"
+private const val CATEGORY_MISC = "misc"
+private const val CATEGORY_HIGHLIGHT = "highlight"
 private const val SEMANTIC_COLLECTION = "collection"
 private const val SEMANTIC_TREND_MONTH = "trend_month"
 private const val SEMANTIC_TREND_YEAR = "trend_year"
+private const val SEMANTIC_TREND_WEEK = "trend_week"
+private const val SEMANTIC_TREND_TODAY = "trend_today"
 private const val SEMANTIC_PUBLISHED_VOTES = "published_votes"
 private const val SEMANTIC_PUBLISHED_DESC = "published_desc"
 private const val SEMANTIC_MOST_RECENT = "most_recent"
 private const val SEMANTIC_TOP_RATED = "top_rated"
+
+// Official native trend windows (Ghidra-confirmed): today=1, week=7, month=31, year=365.
+private const val TREND_TODAY_DAYS = 1
+private const val TREND_WEEK_DAYS = 7
+private const val TREND_MONTH_DAYS = 31
+private const val TREND_YEAR_DAYS = 365

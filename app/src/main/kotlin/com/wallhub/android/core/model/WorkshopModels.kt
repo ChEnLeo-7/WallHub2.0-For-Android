@@ -88,6 +88,10 @@ data class WorkshopBrowseQuery(
     val createdAfterEpochSeconds: Long? = null,
     val createdBeforeEpochSeconds: Long? = null,
     val language: Int = defaultSteamWorkshopLanguage(),
+    // Discover-only light tag criteria: the official interface layer sends
+    // includetags + Wallpaper + Everyone and nothing else. Home filters and result
+    // drill-downs keep the heavy default vocabulary.
+    val discoverLightCriteria: Boolean = false,
 )
 
 private fun defaultSteamWorkshopLanguage(): Int =
@@ -158,6 +162,9 @@ data class WorkshopSummary(
     val subscriptions: Long? = null,
     val favorites: Long? = null,
     val views: Long? = null,
+    // Published votes when a transport reports them (the backup query channel's `v`
+    // field); null on transports that do not carry the number.
+    val votes: Long? = null,
     val fileSizeBytes: Long? = null,
     val subscriptionState: SubscriptionState = SubscriptionState.UNKNOWN,
     val favoriteState: FavoriteState = FavoriteState.UNKNOWN,

@@ -73,6 +73,10 @@ data class DiscoverRailSpec(
     val drillDown: DiscoverDrillDown,
     val qualityRules: DiscoverQualityRules = DiscoverQualityRules(),
     val children: List<DiscoverRailSpec> = emptyList(),
+    /** Curated cover Workshop id the official client shows directly on the rail (coversubmission). */
+    val coverSubmission: Long? = null,
+    /** Manifest cover policy: first_result / collection_first_eligible / auto. */
+    val coverPolicy: String? = null,
 ) {
     val feedbackKey: String
         get() = id

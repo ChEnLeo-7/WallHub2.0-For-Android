@@ -50,7 +50,9 @@ internal object DiscoverCuratorManifestParser {
                     .copyIfPresent(section, "createdBefore", "timestampend")
                     .copyIfPresent(section, "priority", "priority")
                     .copyIfPresent(section, "weight", "weight")
-                    .copyIfPresent(section, "sticky", "sticky"),
+                    .copyIfPresent(section, "sticky", "sticky")
+                    .copyIfPresent(section, "coversubmission", "coversubmission")
+                    .copyIfPresent(section, "coverPolicy", "coverpolicy"),
             )
         }
         if (legacyItems.length() == 0) {
@@ -107,6 +109,7 @@ internal object DiscoverCuratorManifestParser {
             "priority",
             "weight",
             "sticky",
+            "coversubmission",
             "activeFrom",
             "activeUntil",
             "coverPolicy",

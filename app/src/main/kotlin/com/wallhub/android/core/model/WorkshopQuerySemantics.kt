@@ -57,6 +57,7 @@ fun WorkshopBrowseQuery.steamSearchText(): String {
 }
 
 fun WorkshopBrowseQuery.steamTagCriteria(): WorkshopSteamTagCriteria {
+    if (discoverLightCriteria) return steamTagLightCriteria()
     val required = linkedSetOf("Wallpaper")
     val excluded = linkedSetOf("Preset")
     required += tags.map(String::trim).filter(String::isNotBlank)
@@ -121,6 +122,27 @@ fun WorkshopBrowseQuery.steamTagCriteria(): WorkshopSteamTagCriteria {
     )
 }
 
+/**
+ * The Discover-only light criteria: the official interface layer's exact vocabulary —
+ * includetags plus Wallpaper plus Everyone required, the curator's excludetags excluded,
+ * and nothing else. No Preset exclusion, no type/rating/genre/resolution complement,
+ * no NSFW blocklist; those stay on the heavy home/drill-down path.
+ */
+private fun WorkshopBrowseQuery.steamTagLightCriteria(): WorkshopSteamTagCriteria {
+    val required = linkedSetOf("Wallpaper")
+    required += tags.map(String::trim).filter(String::isNotBlank)
+    required += officialTags.map(String::trim).filter { it in WorkshopFilterCatalog.officialTags }
+    required += "Everyone"
+    val excluded = linkedSetOf<String>()
+    excluded += excludedTags.map(String::trim).filter(String::isNotBlank)
+    excluded += excludedOfficialTags.map(String::trim).filter { it in WorkshopFilterCatalog.officialTags }
+    return WorkshopSteamTagCriteria(
+        requiredTags = required.distinct().take(MAX_WORKSHOP_QUERY_TAGS),
+        excludedTags = excluded.distinct().take(MAX_WORKSHOP_QUERY_TAGS),
+        allowedTypes = emptySet(),
+    )
+}
+
 fun WorkshopBrowseQuery.normalizedRequiredTagGroups(): List<List<String>> =
     requiredTagGroups
         .asSequence()
@@ -142,7 +164,14 @@ fun WorkshopBrowseQuery.normalizedCreatedRange(): LongRange? {
 fun WorkshopBrowseQuery.matchesSteamWallpaper(summary: WorkshopSummary): Boolean {
     if (!matchesSteamWallpaperPage(summary)) return false
     val itemTags = summary.tags.map { it.trim().lowercase(Locale.ROOT) }.filter(String::isNotBlank).toSet()
-    val detailRequired = steamTagCriteria().requiredTags.filterNot { it.equals("Wallpaper", ignoreCase = true) }
+    // The light criteria's required list carries "Everyone" from the official vocabulary,
+    // which the service already answers on; re-checking it client-side would drop rows the
+    // service considered matching. Only the rail's own includetags remain client-checked.
+    val detailRequired =
+        steamTagCriteria().requiredTags.filterNot { tag ->
+            tag.equals("Wallpaper", ignoreCase = true) ||
+                (discoverLightCriteria && tag.equals("Everyone", ignoreCase = true))
+        }
     return detailRequired.all { it.lowercase(Locale.ROOT) in itemTags }
 }
 
@@ -164,7 +193,13 @@ fun WorkshopBrowseQuery.matchesSteamWallpaperPage(summary: WorkshopSummary): Boo
     val criteria = steamTagCriteria()
     val itemTags = summary.tags.map { it.trim().lowercase(Locale.ROOT) }.filter(String::isNotBlank).toSet()
     if ("asset" in itemTags) return false
-    if (summary.type != WorkshopType.UNKNOWN && summary.type !in criteria.allowedTypes) return false
+    // The light criteria sends no type vocabulary, so its empty allowedTypes must not
+    // reject every typed row; the type gate only applies to the heavy criteria.
+    if (
+        !discoverLightCriteria &&
+        summary.type != WorkshopType.UNKNOWN &&
+        summary.type !in criteria.allowedTypes
+    ) return false
     if (criteria.excludedTags.any { it.lowercase(Locale.ROOT) in itemTags }) return false
     if (
         normalizedRequiredTagGroups().any { group ->
@@ -173,7 +208,7 @@ fun WorkshopBrowseQuery.matchesSteamWallpaperPage(summary: WorkshopSummary): Boo
     ) {
         return false
     }
-    if (!allowNsfw && itemTags.any { it in BLOCKED_WORKSHOP_TAGS_LOWERCASE }) return false
+    if (!allowNsfw && !discoverLightCriteria && itemTags.any { it in BLOCKED_WORKSHOP_TAGS_LOWERCASE }) return false
     val requestedCreator = creatorId?.trim().orEmpty()
     if (requestedCreator.isNotEmpty() && summary.creatorId != requestedCreator) return false
     return true

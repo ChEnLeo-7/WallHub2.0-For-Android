@@ -190,8 +190,12 @@ internal class SteamContentSdkWorkshopRepository
                                 WorkshopReadPriority.BACKGROUND
                             },
                     ) { publicEngine ->
+                        // D7: Discover creator rails prefer the CM search path ordered by
+                        // published votes, carried as an author: text query; the unsortable
+                        // author-items API stays the fallback for every other creator read.
+                        val discoverCreatorSearch = creatorId != null && normalized.discoverLightCriteria
                         val page =
-                            if (creatorId == null) {
+                            if (creatorId == null || discoverCreatorSearch) {
                                 publicEngine.workshopSearch(
                                     appId = WALLPAPER_ENGINE_APP_ID.toLong(),
                                     sort = normalized.sort.sdkSort(),
@@ -200,7 +204,12 @@ internal class SteamContentSdkWorkshopRepository
                                     trendWindow = normalized.days.toSdkTrendWindow(),
                                     pageSize = normalized.pageSize,
                                     pageOffset = normalized.pageOffset(),
-                                    queryText = normalized.steamSearchText().takeIf(String::isNotBlank),
+                                    queryText =
+                                        if (discoverCreatorSearch) {
+                                            "author:$creatorId"
+                                        } else {
+                                            normalized.steamSearchText().takeIf(String::isNotBlank)
+                                        },
                                     // The type is sent as tags and never as a content-type filter. The query's
                                     // own type selection already reaches the service that way, because
                                     // `sdkExcludedTags()` excludes every type tag the user did not select, and
