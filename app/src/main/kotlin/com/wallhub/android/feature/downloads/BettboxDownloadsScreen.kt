@@ -61,6 +61,7 @@ import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.FilterAlt
+import androidx.compose.material.icons.outlined.ImageNotSupported
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.VideoLibrary
@@ -96,6 +97,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -109,13 +112,15 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
+
 import com.wallhub.android.R
 import com.wallhub.android.core.designsystem.FilterableWorkshopTypes
 import com.wallhub.android.core.designsystem.LocalWallHubAdaptiveLayout
 import com.wallhub.android.core.designsystem.LocalWallHubOverlayBottomClearance
 import com.wallhub.android.core.designsystem.WallHubAlertDialog
 import com.wallhub.android.core.designsystem.WallHubColorTokens
+import com.wallhub.android.core.designsystem.WallHubCoverImage
+import com.wallhub.android.feature.home.homeWorkshopCoverRequest
 import com.wallhub.android.core.designsystem.WallHubEmptyState
 import com.wallhub.android.core.designsystem.wallHubTapHaptic
 import com.wallhub.android.core.designsystem.WallHubModalBottomSheet
@@ -371,7 +376,22 @@ private fun DownloadSquareCard(
                     .background(style.surfaces.browseCard),
             ) {
                 if (!task.previewUrl.isNullOrBlank()) {
-                    AsyncImage(task.previewUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    val cardContext = LocalContext.current
+                    val squareCoverPx = with(LocalDensity.current) { DownloadSquareCoverSize.roundToPx() }
+                    WallHubCoverImage(
+                        model = homeWorkshopCoverRequest(cardContext, task.previewUrl, squareCoverPx),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Outlined.ImageNotSupported,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
             Column(
@@ -418,7 +438,7 @@ private fun DownloadSquareCard(
                 modifier =
                     Modifier
                         .fillMaxHeight()
-                        .width(if (task.failureDetails() != null || task.canReconvert()) 96.dp else WallHubSizeTokens.minimumTouchTarget)
+                        .width(BettboxDownloadCompactRailWidth)
                         .padding(vertical = WallHubSpacing.xxs),
             )
         }
@@ -443,9 +463,24 @@ private fun DownloadWideCard(
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
     ) {
         Column {
-            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(topStart = style.shapes.cardRadius, topEnd = style.shapes.cardRadius))) {
+            BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(topStart = style.shapes.cardRadius, topEnd = style.shapes.cardRadius))) {
                 if (!task.previewUrl.isNullOrBlank()) {
-                    AsyncImage(task.previewUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    val cardContext = LocalContext.current
+                    val wideCoverPx = with(LocalDensity.current) { maxWidth.roundToPx() }
+                    WallHubCoverImage(
+                        model = homeWorkshopCoverRequest(cardContext, task.previewUrl, wideCoverPx),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Box(Modifier.fillMaxSize().background(style.surfaces.browseCard), contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Outlined.ImageNotSupported,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, WallHubColorTokens.mediaOverlayScrim))))
                 Text(
@@ -666,6 +701,13 @@ private fun downloadRailActions(task: DownloadTask): DownloadRailActions =
         reconvertable = task.canReconvert(),
     )
 
+/** Fixed width of the compact row's trailing action rail so the rail never shifts between cards. */
+private val BettboxDownloadCompactRailWidth = 96.dp
+
+/** Fixed width of the wide card's four-slot action row: four buttons plus three gaps. */
+private val BettboxDownloadWideActionRowWidth =
+    WallHubWideActionButtonSize * 4 + WallHubSpacing.xxs * 3
+
 /** Horizontal action group anchored to the bottom-right of the wide card's information area. */
 @Composable
 private fun DownloadActionRow(
@@ -678,8 +720,10 @@ private fun DownloadActionRow(
 ) {
     val actions = downloadRailActions(task)
     if (!actions.hasActions) return
+    // One fixed-width container with four reserved slots keeps every wide card's buttons on the
+    // same horizontal grid: a missing action leaves an invisible spacer instead of shifting the rest.
     Row(
-        modifier = modifier,
+        modifier = modifier.width(BettboxDownloadWideActionRowWidth),
         horizontalArrangement = Arrangement.spacedBy(WallHubSpacing.xxs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -707,6 +751,8 @@ private fun DownloadActionRow(
                     modifier = Modifier.size(22.dp),
                 )
             }
+        } else {
+            Spacer(Modifier.size(WallHubWideActionButtonSize))
         }
         if (actions.reconvertable) {
             IconButton(onClick = onReconvert, modifier = Modifier.size(WallHubWideActionButtonSize)) {
@@ -717,6 +763,8 @@ private fun DownloadActionRow(
                     modifier = Modifier.size(20.dp),
                 )
             }
+        } else {
+            Spacer(Modifier.size(WallHubWideActionButtonSize))
         }
         if (task.failureDetails() != null) {
             IconButton(onClick = onFailureDetails, modifier = Modifier.size(WallHubWideActionButtonSize)) {
@@ -727,8 +775,11 @@ private fun DownloadActionRow(
                     modifier = Modifier.size(20.dp),
                 )
             }
+        } else {
+            Spacer(Modifier.size(WallHubWideActionButtonSize))
         }
-        actions.secondary?.let { secondary ->
+        val secondary = actions.secondary
+        if (secondary != null) {
             IconButton(onClick = { onAction(secondary) }, modifier = Modifier.size(WallHubWideActionButtonSize)) {
                 Icon(
                     imageVector = if (secondary == DownloadAction.DELETE) Icons.Outlined.DeleteSweep else Icons.Outlined.Close,
@@ -737,6 +788,8 @@ private fun DownloadActionRow(
                     modifier = Modifier.size(20.dp),
                 )
             }
+        } else {
+            Spacer(Modifier.size(WallHubWideActionButtonSize))
         }
     }
 }

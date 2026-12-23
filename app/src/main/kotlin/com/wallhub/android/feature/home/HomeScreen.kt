@@ -152,6 +152,8 @@ import com.wallhub.android.core.designsystem.WallHubPaginationControl
 import com.wallhub.android.core.designsystem.WallHubSizeTokens
 import com.wallhub.android.core.designsystem.WallHubSpacing
 import com.wallhub.android.core.designsystem.WallHubWindowLayout
+import com.wallhub.android.core.designsystem.floatingNavigationSystemInset
+import com.wallhub.android.core.designsystem.wallHubOverlayBottomClearance
 import com.wallhub.android.core.designsystem.wallHubStyle
 import com.wallhub.android.core.designsystem.localizedTitle
 import com.wallhub.android.core.designsystem.rememberWallHubDirectionalCollapseConnection
@@ -163,6 +165,7 @@ import com.wallhub.android.core.model.WorkshopSummary
 import com.wallhub.android.core.model.WorkshopAuthorPlaceholder
 import com.wallhub.android.core.model.SteamWorkshopDataSource
 import com.wallhub.android.core.model.WorkshopType
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -224,6 +227,19 @@ internal fun HomeScreen(
             bottomNavigationCollapsed = false
             onBottomNavigationCollapsedChanged(false)
         }
+    }
+    // Returning to the top always reveals the bottom bar, even when the user never scrolled up
+    // far enough to trigger the expand threshold of the directional collapse connection.
+    LaunchedEffect(homeChromeAutoHideActive, gridState) {
+        if (!homeChromeAutoHideActive) return@LaunchedEffect
+        snapshotFlow { !gridState.canScrollForward }
+            .distinctUntilChanged()
+            .collect { atTop ->
+                if (atTop && bottomNavigationCollapsed) {
+                    bottomNavigationCollapsed = false
+                    onBottomNavigationCollapsedChanged(false)
+                }
+            }
     }
     DisposableEffect(Unit) {
         onDispose { onBottomNavigationCollapsedChanged(false) }
@@ -304,9 +320,12 @@ internal fun HomeScreen(
                         .widthIn(max = 420.dp)
                         .imePadding()
                         .semantics { paneTitle = filterDrawerTitle },
+                // No top inset: the sheet surface continues behind the status bar so the drawer
+                // and the status bar area read as one surface. The drawer header pads itself
+                // below the status bar icons; bottom and start insets are kept.
                 windowInsets =
                     WindowInsets.safeDrawing.only(
-                        WindowInsetsSides.Vertical + WindowInsetsSides.Start,
+                        WindowInsetsSides.Bottom + WindowInsetsSides.Start,
                     ),
             ) {
                 HomeFilterDrawer(
@@ -533,7 +552,11 @@ private fun HomeScreenBody(
             if (steamId != null) onAction(HomeAction.LoadAuthorFavorites(steamId))
         }
     }
-    val navigationClearance = LocalWallHubOverlayBottomClearance.current + WallHubSpacing.xs
+    // The live overlay clearance collapses while the floating bottom bar auto-hides; take the larger
+    // of live and always-visible clearance so the footer pagination does not bounce with hide/show.
+    val stableNavClearance = wallHubOverlayBottomClearance(floatingNavigationSystemInset(), true)
+    val navigationClearance =
+        maxOf(LocalWallHubOverlayBottomClearance.current, stableNavClearance) + WallHubSpacing.xs
     val searchBottomPadding = navigationClearance
     val searchClearance =
         if (useFloatingSearch) {
@@ -1103,59 +1126,6 @@ internal fun HomeFlatCard(
     }
 }
 
-@Composable
-private fun HomeViewModeToggle(
-    selected: HomeViewMode,
-    onViewModeSelected: (HomeViewMode) -> Unit,
-    gridContentDescription: String,
-    listContentDescription: String,
-) {
-    val borderless = BorderStroke(0.dp, Color.Transparent)
-    val toggleColors =
-        SegmentedButtonDefaults.colors(
-            activeContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-            activeContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-            inactiveContainerColor = wallHubStyle().surfaces.control,
-            inactiveContentColor = MaterialTheme.colorScheme.onSurface,
-        )
-    SingleChoiceSegmentedButtonRow {
-        SegmentedButton(
-            selected = selected == HomeViewMode.GRID,
-            onClick = { onViewModeSelected(HomeViewMode.GRID) },
-            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-            modifier = Modifier.size(40.dp),
-            contentPadding = PaddingValues(0.dp),
-            border = borderless,
-            colors = toggleColors,
-            icon = {},
-            label = {
-                Icon(
-                    imageVector = Icons.Outlined.GridView,
-                    contentDescription = gridContentDescription,
-                    modifier = Modifier.size(20.dp),
-                )
-            },
-        )
-        SegmentedButton(
-            selected = selected == HomeViewMode.LIST,
-            onClick = { onViewModeSelected(HomeViewMode.LIST) },
-            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-            modifier = Modifier.size(40.dp),
-            contentPadding = PaddingValues(0.dp),
-            border = borderless,
-            colors = toggleColors,
-            icon = {},
-            label = {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Outlined.ViewList,
-                    contentDescription = listContentDescription,
-                    modifier = Modifier.size(20.dp),
-                )
-            },
-        )
-    }
-}
-
 private sealed interface HomeResultsPresentation {
     data object Loading : HomeResultsPresentation
 
@@ -1203,21 +1173,20 @@ internal fun HomeResults(
     val prefetchBudget by rememberHomeCoverPrefetchBudget(context)
     val shouldAutoLoadMore by remember(gridState, state, leadingGridItemCount) {
         derivedStateOf {
-            if (
-                state.paginationMode != HomePaginationMode.INFINITE_SCROLL ||
-                state.isInitialLoading ||
-                state.isLoadingMore ||
-                !state.hasNextPage
-            ) {
-                false
-            } else {
-                val lastVisibleIndex =
-                    gridState.layoutInfo.visibleItemsInfo
-                        .lastOrNull()
-                        ?.index
-                        ?.minus(leadingGridItemCount) ?: -1
-                lastVisibleIndex >= (state.items.lastIndex - HOME_AUTO_LOAD_MORE_THRESHOLD).coerceAtLeast(0)
-            }
+            val lastVisibleIndex =
+                gridState.layoutInfo.visibleItemsInfo
+                    .lastOrNull()
+                    ?.index
+                    ?.minus(leadingGridItemCount) ?: -1
+            homeShouldAutoLoadMore(
+                paginationMode = state.paginationMode,
+                isInitialLoading = state.isInitialLoading,
+                isLoadingMore = state.isLoadingMore,
+                hasNextPage = state.hasNextPage,
+                lastVisibleItemIndex = lastVisibleIndex,
+                lastIndex = state.items.lastIndex,
+                threshold = HOME_AUTO_LOAD_MORE_THRESHOLD,
+            )
         }
     }
     LaunchedEffect(shouldAutoLoadMore, state.nextPage, state.paginationMode) {
@@ -1421,7 +1390,10 @@ internal fun HomeResults(
                                         ),
                                 )
                             }
-                            item(span = { GridItemSpan(maxLineSpan) }) {
+                            item(
+                                key = "home-pagination-footer",
+                                span = { GridItemSpan(maxLineSpan) },
+                            ) {
                                 when {
                                     state.paginationMode == HomePaginationMode.INFINITE_SCROLL && state.isLoadingMore ->
                                         Box(

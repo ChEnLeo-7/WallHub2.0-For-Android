@@ -48,6 +48,7 @@ import io.steamcontent.sdk.WorkshopPage as SdkWorkshopPage
 import io.steamcontent.sdk.WorkshopResult
 import io.steamcontent.sdk.WorkshopTextField
 import io.steamcontent.sdk.WorkshopTrendWindow
+import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
@@ -94,6 +95,7 @@ internal class SteamContentSdkWorkshopRepository
         private val publicSessionRouter: SteamWorkshopPublicSessionRouter,
         authenticatedSessions: SteamContentSdkAuthenticatedSessionRegistry,
         mutations: SteamAccountCollectionMutationLedger,
+        @dagger.hilt.android.qualifiers.ApplicationContext private val appContext: android.content.Context,
     ) : SteamUnifiedWorkshopRepository,
         AccountWorkshopRepository,
         SteamPlaytimeRepository {
@@ -253,6 +255,12 @@ internal class SteamContentSdkWorkshopRepository
                     }
                 } catch (error: CancellationException) {
                 throw error
+            } catch (error: IOException) {
+                // The official dual-channel design falls through to the backup query channel
+                // when the primary read fails at the network level; without this catch the
+                // exception short-circuits the Discover fallback chain entirely.
+                Log.w(TAG, "workshop read network unavailable: ${error.javaClass.simpleName}")
+                null
             } catch (error: IllegalStateException) {
                 // Only the author-attribution contract violation is re-typed (for the author-scoped
                 // read that can fall back); login/schema/other failures keep the null-unavailable
@@ -906,7 +914,7 @@ private fun Int.toSdkTrendWindow(): Int =
         this <= 0 -> WorkshopTrendWindow.ALL_TIME
         this == 1 -> WorkshopTrendWindow.DAY
         this <= 7 -> WorkshopTrendWindow.WEEK
-        this <= 30 -> WorkshopTrendWindow.MONTH
+        this <= 31 -> WorkshopTrendWindow.MONTH
         else -> WorkshopTrendWindow.YEAR
     }
 

@@ -116,6 +116,7 @@
     <string name='settings_language_system'>Follow system</string>
     <string name='settings_language_simplified_chinese'>Simplified Chinese</string>
     <string name='settings_language_english'>English</string>
+    <string name='settings_language_japanese'>日本語</string>
     <string name='settings_content_access_title'>Content access</string>
     <string name='settings_nsfw_content'>NSFW content</string>
     <string name='settings_nsfw_content_description'>Understand what this content means before enabling it</string>
@@ -168,6 +169,9 @@
     <string name='settings_use_network_proxy'>Use network proxy</string>
     <string name='settings_use_network_proxy_description'>Workshop browsing, Steam login, manifests and downloads all use this address; a failure is reported instead of falling back to a direct connection</string>
     <string name='settings_proxy_unsaved_changes'>Save the edited proxy address before enabling it</string>
+    <string name='settings_proxy_switch_disabled_hint'>The current proxy address is empty or invalid; turn the switch on, then enter and save a valid address below to make it effective</string>
+    <string name='settings_proxy_save_failed'>Failed to save proxy settings, please retry</string>
+    <string name='settings_proxy_saved'>Proxy settings saved</string>
     <string name='settings_proxy_field_label'>HTTP(S) / SOCKS5 proxy</string>
     <string name='settings_action_save_proxy_settings'>Save proxy settings</string>
     <string name='settings_theme_title'>Theme</string>
@@ -212,8 +216,8 @@
     <string name='settings_home_top_info_description'>Show loaded items, approximate total, and page progress on Home</string>
     <string name='settings_home_search_fab'>Floating home search</string>
     <string name='settings_home_search_fab_description'>Show search as a floating button that expands in place</string>
-    <string name='settings_home_bottom_bar_auto_hide'>Lower Home floating bar while scrolling</string>
-    <string name='settings_home_bottom_bar_auto_hide_description'>Slide the floating navigation bar down while browsing Home for a clearer view</string>
+    <string name='settings_home_bottom_bar_auto_hide'>Hide Home bottom bar while scrolling</string>
+    <string name='settings_home_bottom_bar_auto_hide_description'>Scroll down on Home to hide the bottom bar; scroll up or return to the top to reveal it</string>
     <string name='settings_default_card_action'>Default card action</string>
     <string name='settings_action_download'>Download</string>
     <string name='settings_action_play'>Play</string>
@@ -360,12 +364,13 @@
     <string name='discover_rail_trending'>Trending now</string>
     <string name='discover_load_more'>Load more discovery</string>
     <string name='discover_rail_mobile'>Mobile essentials</string>
-    <string name='discover_rail_creator'>Focus creator</string>
+    <string name='discover_rail_creator'>Creator</string>
     <string name='discover_rail_collection'>Focus collection</string>
     <string name='discover_load_failed'>Discovery could not be loaded</string>
     <string name='discover_retry'>Retry</string>
     <string name='discover_retry_rail'>Retry this topic</string>
     <string name='discover_rail_empty'>No matching wallpapers were found for this topic</string>
+    <string name='discover_author_private'>This author has set their profile to private</string>
     <string name='discover_rail_load_failed'>This topic could not be loaded</string>
     <string name='discover_like_rail'>Like this topic</string>
     <string name='discover_dislike_rail'>Show fewer topics like this</string>
@@ -376,6 +381,7 @@
     <string name='discover_rail_audio_responsive'>Audio responsive</string>
     <string name='discover_rail_genre'>Popular %1$s wallpapers</string>
     <string name='discover_rail_keyword'>Explore %1$s</string>
+    <string name='discover_author_id_fallback'>Author %1$s</string>
     <string name='discover_results_load_failed'>This topic could not be loaded</string>
     <string name='discover_static_fallback'>WallHub-derived discovery</string>
     <string name='discover_cm_partial_results'>Steam CM · %1$d items unavailable</string>

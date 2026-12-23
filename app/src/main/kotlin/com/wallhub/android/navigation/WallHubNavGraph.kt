@@ -35,6 +35,8 @@ internal fun WallHubNavHost(
     homeScrollRequest: Int,
     homeResetRequest: Int,
     discoverRefreshRequest: Int,
+    discoverScrollTopRequest: Int,
+    onDiscoverScrollTopRequested: () -> Unit,
     onHomeContextMenuActiveChanged: (Boolean) -> Unit,
     onHomeBottomNavigationCollapsedChanged: (Boolean) -> Unit,
     homeFloatingBottomBarAutoHideActive: Boolean,
@@ -114,10 +116,8 @@ internal fun WallHubNavHost(
                 onOpenFriendFavorites = {
                     navController.navigate(friendResultsDestination(favorites = true))
                 },
-                onOpenFriendCreated = {
-                    navController.navigate(friendResultsDestination(favorites = false))
-                },
-                refreshRequest = discoverRefreshRequest,
+                discoverInteractionRequest = discoverRefreshRequest,
+                scrollTopRequest = discoverScrollTopRequest,
             )
         }
         composable<DiscoverFollowingDestination> {
@@ -126,6 +126,7 @@ internal fun WallHubNavHost(
                 onAddQuery = { navController.navigate(DiscoverQueryEditorDestination) },
                 onOpenQuery = { query ->
                     if (query.id == "official:focus-creators" || query.id == "official:focus-collections") {
+                        onDiscoverScrollTopRequested()
                         navController.navigate(DiscoverDestination) {
                             popUpTo(navController.graph.id) { saveState = true }
                             launchSingleTop = true

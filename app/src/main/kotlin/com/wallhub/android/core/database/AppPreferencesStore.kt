@@ -199,8 +199,8 @@ class AppPreferencesStore internal constructor(
         dataStore.edit { preferences ->
             preferences[Keys.maxConcurrentDownloads] = safeMaxConcurrentDownloads(maxConcurrentDownloads)
             preferences[Keys.chunkDownloadConcurrency] = safeChunkDownloadConcurrency(chunkDownloadConcurrency)
+            // 意图语义：地址单独存储，不强制打回开关；消费端经有效门控保证无效地址不路由。
             preferences[Keys.downloadProxyUrl] = proxyUrl.trim()
-            if (!isSupportedDownloadProxyUrl(proxyUrl)) preferences[Keys.downloadProxyEnabled] = false
             preferences[Keys.mediaCacheLimitMb] = mediaCacheLimitMb.normalizedStreamCacheLimitMb()
         }
     }
@@ -236,10 +236,30 @@ class AppPreferencesStore internal constructor(
         }
     }
 
+    /** 仅已存地址有效时写入真实启用态；无效地址下开关点击不持久化 true，避免含糊网络意图。 */
     suspend fun setDownloadProxyEnabled(enabled: Boolean) {
         dataStore.edit { preferences ->
-            val canEnable = enabled && isSupportedDownloadProxyUrl(preferences[Keys.downloadProxyUrl].orEmpty())
-            preferences[Keys.downloadProxyEnabled] = canEnable
+            val saved = preferences[Keys.downloadProxyUrl].orEmpty()
+            preferences[Keys.downloadProxyEnabled] = enabled && isSupportedDownloadProxyUrl(saved)
+        }
+    }
+
+    /** 保存地址与启用状态单次原子编辑写入，消除"保存协程与开启协程并发读取旧地址"的时序缺口。 */
+    suspend fun setDownloadPreferencesAndEnable(
+        maxConcurrentDownloads: Int,
+        chunkDownloadConcurrency: Int,
+        proxyUrl: String,
+        mediaCacheLimitMb: Int,
+        enable: Boolean,
+    ) {
+        dataStore.edit { preferences ->
+            preferences[Keys.maxConcurrentDownloads] = safeMaxConcurrentDownloads(maxConcurrentDownloads)
+            preferences[Keys.chunkDownloadConcurrency] = safeChunkDownloadConcurrency(chunkDownloadConcurrency)
+            val trimmed = proxyUrl.trim()
+            preferences[Keys.downloadProxyUrl] = trimmed
+            // 仅保存有效地址后才持久化启用态：enable && 地址有效同事务写入。
+            preferences[Keys.downloadProxyEnabled] = enable && isSupportedDownloadProxyUrl(trimmed)
+            preferences[Keys.mediaCacheLimitMb] = mediaCacheLimitMb.normalizedStreamCacheLimitMb()
         }
     }
 

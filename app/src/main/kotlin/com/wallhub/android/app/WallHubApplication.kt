@@ -13,6 +13,7 @@ import coil.decode.GifDecoder
 import coil.disk.DiskCache
 import coil.decode.ImageDecoderDecoder
 import com.wallhub.android.core.model.AccountWorkshopRepository
+import com.wallhub.android.core.network.WallHubCoverNetwork
 import com.wallhub.android.core.model.LauncherIconController
 import com.wallhub.android.core.model.SettingsRepository
 import com.wallhub.android.core.model.SteamSessionPhase
@@ -81,6 +82,13 @@ class WallHubApplication :
         super.onCreate()
         CrashDiagnostics.install(this)
         steamSessionRepository.restorePersistedSession()
+        // B10-2: establish the anonymous CM session during startup so the first discover tap
+        // never pays the cold session handshake; account sessions stay exclusive to
+        // account-scoped channels such as personal collections and mutations.
+        applicationScope.launch {
+            runCatching { publicSessionRouter.acquireAnonymous() }
+                .onFailure { error -> Log.w(TAG, "Anonymous session prewarm failed", error) }
+        }
         applicationScope.launch {
             collectAccountCollectionCounts(
                 sessions = steamSessionRepository.session,
@@ -147,12 +155,21 @@ class WallHubApplication :
             steamHttpClientFactory
                 .newAnonymousReadBuilder()
                 .dispatcher(
+                    // B9-4: match the desktop browser's multiplexed pull shape: the proxy
+                    // throttles per connection, so aggregate cover throughput scales with
+                    // concurrent connections, not with a single fat lane.
                     Dispatcher().apply {
-                        maxRequests = 64
-                        maxRequestsPerHost = 12
+                        maxRequests = WallHubCoverNetwork.IMAGE_CLIENT_MAX_REQUESTS
+                        maxRequestsPerHost = WallHubCoverNetwork.IMAGE_CLIENT_MAX_REQUESTS_PER_HOST
                     },
                 )
-                .connectionPool(ConnectionPool(64, 5, TimeUnit.MINUTES))
+                .connectionPool(
+                    ConnectionPool(
+                        WallHubCoverNetwork.IMAGE_CLIENT_MAX_IDLE_CONNECTIONS,
+                        WallHubCoverNetwork.IMAGE_CLIENT_KEEP_ALIVE_MINUTES,
+                        TimeUnit.MINUTES,
+                    ),
+                )
                 .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
                 .retryOnConnectionFailure(true)
                 .build()

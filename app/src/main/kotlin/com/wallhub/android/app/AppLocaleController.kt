@@ -25,11 +25,13 @@ internal fun AppLanguage.toLocaleList(): LocaleListCompat =
         AppLanguage.SYSTEM -> LocaleListCompat.getEmptyLocaleList()
         AppLanguage.SIMPLIFIED_CHINESE -> LocaleListCompat.forLanguageTags("zh-CN")
         AppLanguage.ENGLISH -> LocaleListCompat.forLanguageTags("en")
+        AppLanguage.JAPANESE -> LocaleListCompat.forLanguageTags("ja")
     }
 
 private fun LocaleListCompat.toAppLanguage(): AppLanguage =
     when (get(0)?.language) {
         "zh" -> AppLanguage.SIMPLIFIED_CHINESE
         "en" -> AppLanguage.ENGLISH
+        "ja" -> AppLanguage.JAPANESE
         else -> AppLanguage.SYSTEM
     }

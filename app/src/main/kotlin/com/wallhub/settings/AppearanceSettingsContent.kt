@@ -60,6 +60,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -68,7 +69,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.wallhub.android.R
+import com.wallhub.android.core.designsystem.LocalWallHubAdaptiveLayout
 import com.wallhub.android.core.designsystem.WallHubAnimatedSelectionCheck
+import com.wallhub.android.core.designsystem.WallHubWindowLayout
 import com.wallhub.android.core.designsystem.WallHubColorTokens
 import com.wallhub.android.core.designsystem.WallHubSizeTokens
 import com.wallhub.android.core.designsystem.WallHubSpacing
@@ -81,6 +84,9 @@ import com.wallhub.android.core.model.HomeCardAction
 import com.wallhub.android.core.model.HomePaginationMode
 import com.wallhub.android.core.model.HOME_PAGE_SIZE_OPTIONS
 import com.wallhub.android.core.model.MAX_MANUAL_HOME_COLUMNS
+import com.wallhub.android.feature.home.COMPACT_HOME_CARD_MIN_WIDTH
+import com.wallhub.android.feature.home.HOME_GRID_HORIZONTAL_PADDING
+import com.wallhub.android.feature.home.HOME_GRID_ITEM_SPACING
 import com.wallhub.android.core.model.MAX_STREAM_CACHE_MB
 import com.wallhub.android.core.model.MIN_STREAM_CACHE_MB
 import com.wallhub.android.core.model.DEFAULT_STREAM_CACHE_MB
@@ -102,7 +108,7 @@ import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.ViewList
 import androidx.compose.material.icons.outlined.Cached
 import androidx.compose.material.icons.outlined.DarkMode
-import androidx.compose.material.icons.outlined.FilterList
+
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Palette
@@ -110,7 +116,7 @@ import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.VerticalAlignTop
-import androidx.compose.material.icons.outlined.Vibration
+
 
 @Composable
 internal fun AppearanceSettingsScreen(
@@ -131,10 +137,8 @@ internal fun AppearanceSettingsScreen(
     onHomePreferencesChange: (Int, Int, Boolean, HomeCardAction, Boolean) -> Unit,
     onHomePaginationModeChange: (HomePaginationMode) -> Unit,
     onHomeSearchFabChange: (Boolean) -> Unit,
-    onHomeFiltersRememberedChange: (Boolean) -> Unit,
     onHomeTopInfoChange: (Boolean) -> Unit,
     onHomeBottomBarAutoHideChange: (Boolean) -> Unit,
-    onInteractionHapticsChange: (Boolean) -> Unit,
     onOpenThemeEditor: () -> Unit = {},
 ) {
     var themeEditorOpen by rememberSaveable { mutableStateOf(false) }
@@ -210,10 +214,8 @@ internal fun AppearanceSettingsScreen(
                     onHomePreferencesChange = onHomePreferencesChange,
                     onHomePaginationModeChange = onHomePaginationModeChange,
                     onHomeSearchFabChange = onHomeSearchFabChange,
-                    onHomeFiltersRememberedChange = onHomeFiltersRememberedChange,
                     onHomeTopInfoChange = onHomeTopInfoChange,
                     onHomeBottomBarAutoHideChange = onHomeBottomBarAutoHideChange,
-                    onInteractionHapticsChange = onInteractionHapticsChange,
                     onOpenThemeEditor = { themeEditorOpen = true },
                 )
             }
@@ -222,7 +224,7 @@ internal fun AppearanceSettingsScreen(
 }
 
 @Composable
-private fun AppearanceSettingsContent(
+internal fun AppearanceSettingsContent(
     preferences: AppPreferences,
     availableAccents: List<AccentPreference>,
     customAccentColor: String,
@@ -235,10 +237,8 @@ private fun AppearanceSettingsContent(
     onHomePreferencesChange: (Int, Int, Boolean, HomeCardAction, Boolean) -> Unit,
     onHomePaginationModeChange: (HomePaginationMode) -> Unit,
     onHomeSearchFabChange: (Boolean) -> Unit,
-    onHomeFiltersRememberedChange: (Boolean) -> Unit,
     onHomeTopInfoChange: (Boolean) -> Unit,
     onHomeBottomBarAutoHideChange: (Boolean) -> Unit,
-    onInteractionHapticsChange: (Boolean) -> Unit,
     onOpenThemeEditor: () -> Unit = {},
 ) {
     fun saveHomePreferences(
@@ -297,10 +297,21 @@ private fun AppearanceSettingsContent(
                 )
             }
             item {
+                // 档位按当前窗口宽度实时钳制：手机布局下网格列数受紧凑卡最小宽度约束，
+                // 超过物理上限的档位选了也不会生效，直接不展示，避免无效选项。
+                val homeWindowLayout = LocalWallHubAdaptiveLayout.current.width
+                val gridAvailableWidth =
+                    LocalConfiguration.current.screenWidthDp.dp - HOME_GRID_HORIZONTAL_PADDING * 2
+                val homeMinCardWidth =
+                    if (homeWindowLayout == WallHubWindowLayout.COMPACT) COMPACT_HOME_CARD_MIN_WIDTH else 180.dp
+                val maxEffectiveColumns =
+                    ((gridAvailableWidth + HOME_GRID_ITEM_SPACING) / (homeMinCardWidth + HOME_GRID_ITEM_SPACING))
+                        .toInt()
+                        .coerceIn(1, MAX_MANUAL_HOME_COLUMNS)
                 SettingChoiceRow(
                     title = stringResource(R.string.settings_phone_columns),
-                    selectedValue = preferences.homeColumns,
-                    values = (0..MAX_MANUAL_HOME_COLUMNS).toList(),
+                    selectedValue = preferences.homeColumns.coerceIn(0, maxEffectiveColumns),
+                    values = (0..maxEffectiveColumns).toList(),
                     label = { value ->
                         if (value == 0) {
                             stringResource(R.string.settings_column_count_auto)
@@ -332,40 +343,11 @@ private fun AppearanceSettingsContent(
             }
             item {
                 SwitchPreferenceRow(
-                    title = stringResource(R.string.settings_home_filters_remembered),
-                    summary = stringResource(R.string.settings_home_filters_remembered_description),
-                    checked = preferences.homeFiltersRemembered,
-                    onCheckedChange = onHomeFiltersRememberedChange,
-                    iconContent = { SettingsPreferenceIcon(Icons.Outlined.FilterList) },
-                )
-            }
-            if (preferences.visualStyle == VisualStyle.MATERIAL3_EXPRESSIVE) {
-                item {
-                    SwitchPreferenceRow(
-                        title = stringResource(R.string.settings_home_bottom_bar_auto_hide),
-                        summary = stringResource(R.string.settings_home_bottom_bar_auto_hide_description),
-                        checked = preferences.homeBottomBarAutoHide,
-                        onCheckedChange = onHomeBottomBarAutoHideChange,
-                        iconContent = { SettingsPreferenceIcon(Icons.Outlined.VerticalAlignTop) },
-                    )
-                }
-            }
-            item {
-                SwitchPreferenceRow(
-                    title = stringResource(R.string.settings_interaction_haptics),
-                    summary = stringResource(R.string.settings_interaction_haptics_description),
-                    checked = preferences.interactionHapticsEnabled,
-                    onCheckedChange = onInteractionHapticsChange,
-                    iconContent = { SettingsPreferenceIcon(Icons.Outlined.Vibration) },
-                )
-            }
-            item {
-                SwitchPreferenceRow(
-                    title = stringResource(R.string.settings_multi_select_filters),
-                    summary = stringResource(R.string.settings_multi_select_filters_description),
-                    checked = preferences.homeFilterMultiSelect,
-                    onCheckedChange = { enabled -> saveHomePreferences(multiSelect = enabled) },
-                    iconContent = { SettingsPreferenceIcon(Icons.Outlined.FilterList) },
+                    title = stringResource(R.string.settings_home_bottom_bar_auto_hide),
+                    summary = stringResource(R.string.settings_home_bottom_bar_auto_hide_description),
+                    checked = preferences.homeBottomBarAutoHide,
+                    onCheckedChange = onHomeBottomBarAutoHideChange,
+                    iconContent = { SettingsPreferenceIcon(Icons.Outlined.VerticalAlignTop) },
                 )
             }
             item {

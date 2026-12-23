@@ -12,6 +12,7 @@ import com.wallhub.android.core.model.DEFAULT_STEAM_ACCESS_DOH_ENDPOINTS
 import com.wallhub.android.core.model.DiagnosticEvent
 import com.wallhub.android.core.model.DiagnosticLevel
 import com.wallhub.android.core.model.DiagnosticRepository
+import com.wallhub.android.core.model.effectiveDownloadProxyUrl
 import com.wallhub.android.core.model.SettingsRepository
 import com.wallhub.android.core.model.SteamAccessMode
 import com.wallhub.android.core.model.SteamAccessPhase
@@ -375,7 +376,7 @@ class SteamAccessManager
                         networkType = networkType,
                         antiBlockingEnabled = false,
                         userProxy = steamProxyEndpointOrNull(
-                            settings.downloadProxyUrl.takeIf { settings.downloadProxyEnabled },
+                            effectiveDownloadProxyUrl(settings.downloadProxyEnabled, settings.downloadProxyUrl),
                         ),
                         systemProxy = systemProxyResolver.resolve(STEAM_SYSTEM_PROXY_TARGETS),
                         environment = SteamEnvironment.Unknown,
@@ -1193,7 +1194,7 @@ class SteamAccessManager
                         smartDohEnabled = settings.steamAccessEnabled &&
                             settings.steamAccessMode == SteamAccessMode.SMART_DOH,
                         userProxy = steamProxyEndpointOrNull(
-                            settings.downloadProxyUrl.takeIf { settings.downloadProxyEnabled },
+                            effectiveDownloadProxyUrl(settings.downloadProxyEnabled, settings.downloadProxyUrl),
                         ),
                         systemProxy = systemProxyResolver.resolve(STEAM_SYSTEM_PROXY_TARGETS),
                     ),

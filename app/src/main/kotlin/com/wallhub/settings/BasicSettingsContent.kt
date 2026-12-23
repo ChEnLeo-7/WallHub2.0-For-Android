@@ -4,9 +4,12 @@ package com.wallhub.settings
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.FileUpload
+import androidx.compose.material.icons.outlined.FilterAlt
+import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.Vibration
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -22,10 +25,16 @@ import org.uwuaosp.compose.settingslib.SwitchPreferenceRow
 internal fun BasicSettingsContent(
     appLanguage: AppLanguage,
     matureContentEnabled: Boolean,
+    homeFiltersRemembered: Boolean,
+    interactionHapticsEnabled: Boolean,
+    multiSelectFilters: Boolean,
     diagnosticExportState: DiagnosticExportUiState,
     notificationsGranted: Boolean,
     onLanguageChange: (AppLanguage) -> Unit,
     onMatureContentEnabledChange: (Boolean) -> Unit,
+    onHomeFiltersRememberedChange: (Boolean) -> Unit,
+    onInteractionHapticsChange: (Boolean) -> Unit,
+    onMultiSelectFiltersChange: (Boolean) -> Unit,
     onExportDiagnostics: () -> Unit,
     onRequestNotifications: () -> Unit,
 ) {
@@ -52,6 +61,36 @@ internal fun BasicSettingsContent(
                 showLanguageDialog = false
             },
         )
+    }
+
+    SettingsSection(title = stringResource(R.string.settings_discover_title)) {
+        item {
+            SwitchPreferenceRow(
+                title = stringResource(R.string.settings_home_filters_remembered),
+                summary = stringResource(R.string.settings_home_filters_remembered_description),
+                checked = homeFiltersRemembered,
+                onCheckedChange = onHomeFiltersRememberedChange,
+                iconContent = { SettingsPreferenceIcon(Icons.Outlined.FilterList) },
+            )
+        }
+        item {
+            SwitchPreferenceRow(
+                title = stringResource(R.string.settings_multi_select_filters),
+                summary = stringResource(R.string.settings_multi_select_filters_description),
+                checked = multiSelectFilters,
+                onCheckedChange = onMultiSelectFiltersChange,
+                iconContent = { SettingsPreferenceIcon(Icons.Outlined.FilterAlt) },
+            )
+        }
+        item {
+            SwitchPreferenceRow(
+                title = stringResource(R.string.settings_interaction_haptics),
+                summary = stringResource(R.string.settings_interaction_haptics_description),
+                checked = interactionHapticsEnabled,
+                onCheckedChange = onInteractionHapticsChange,
+                iconContent = { SettingsPreferenceIcon(Icons.Outlined.Vibration) },
+            )
+        }
     }
 
     SettingsSection(title = stringResource(R.string.settings_diagnostics_title)) {
@@ -115,4 +154,5 @@ private fun AppLanguage.labelResource(): Int =
         AppLanguage.SYSTEM -> R.string.settings_language_system
         AppLanguage.SIMPLIFIED_CHINESE -> R.string.settings_language_simplified_chinese
         AppLanguage.ENGLISH -> R.string.settings_language_english
+        AppLanguage.JAPANESE -> R.string.settings_language_japanese
     }

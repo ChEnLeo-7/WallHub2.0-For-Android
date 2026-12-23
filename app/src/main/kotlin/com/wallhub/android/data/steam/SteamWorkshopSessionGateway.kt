@@ -14,14 +14,12 @@ internal fun workshopSessionAccessForBrowse(
     sort: WorkshopSort,
     creatorId: String?,
 ): WorkshopSessionAccess =
-    when {
-        // An author's own published items are a public read: the creator id only names whose profile is
-        // open and is never a credential, so this must not wait for the signed-in account session.
-        !creatorId.isNullOrBlank() -> WorkshopSessionAccess.PUBLIC
-        sort == WorkshopSort.FRIENDS_FAVORITES || sort == WorkshopSort.FRIENDS_CREATED ->
-            WorkshopSessionAccess.AUTHENTICATED_ACCOUNT
-        else -> WorkshopSessionAccess.PUBLIC
-    }
+    // Cancelled account-session retrieval design: every discover browse read, including the
+    // friends-created and friends-favorites sorts, crosses the anonymous engine. The friends
+    // sorts keep their account semantics as a request filter only; an anonymous session simply
+    // answers them with the empty result set the server holds for anonymous visitors, which
+    // removes the signed-in session wait from the discover critical path entirely.
+    WorkshopSessionAccess.PUBLIC
 
 internal suspend fun awaitWorkshopSession(
     access: WorkshopSessionAccess,

@@ -53,6 +53,11 @@ internal fun buildBrowseUrl(query: WorkshopBrowseQuery): String {
         when (query.sort) {
             WorkshopSort.TRENDING -> "trend"
             WorkshopSort.MOST_RECENT -> "mostrecent"
+            // Known divergence: the Steam community page orders toprated by votes, while the
+            // official backup channel's measured top_rated behaves as relevance-descending
+            // (identical to its trend_month results) and the unified channel maps TOP_RATED to
+            // relevance. This last-resort channel keeps the native community ordering; the
+            // divergence is documented rather than silently papered over.
             WorkshopSort.TOP_RATED -> "toprated"
             WorkshopSort.MOST_VOTES -> "mostvotes"
             WorkshopSort.MOST_SUBSCRIBERS -> "totaluniquesubscribers"

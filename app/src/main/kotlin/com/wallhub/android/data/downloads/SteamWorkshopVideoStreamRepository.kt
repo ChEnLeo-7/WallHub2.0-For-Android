@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.wallhub.android.core.model.SettingsRepository
 import com.wallhub.android.core.model.DiagnosticWorkshopVideoReadSession
+import com.wallhub.android.core.model.effectiveDownloadProxyUrl
 import com.wallhub.android.core.model.normalizedStreamCacheLimitMb
 import com.wallhub.android.core.model.WorkshopVideoOpenRequest
 import java.security.MessageDigest
@@ -48,7 +49,7 @@ internal class SteamWorkshopVideoStreamRepository private constructor(
         steamHttpClientFactory = steamHttpClientFactory,
         contentTargetFetcher = { workshopId ->
             val preferences = settingsRepository.preferences.first()
-            val proxyUrl = preferences.downloadProxyUrl.takeIf { preferences.downloadProxyEnabled }.orEmpty()
+            val proxyUrl = effectiveDownloadProxyUrl(preferences.downloadProxyEnabled, preferences.downloadProxyUrl).orEmpty()
             SteamWorkshopContentApi(steamHttpClientFactory.newBuilder().applyDownloadProxy(proxyUrl))
                 .fetchContentTarget(workshopId)
         },
@@ -88,7 +89,7 @@ internal class SteamWorkshopVideoStreamRepository private constructor(
                         }
                     closeReservation = reservation
                     val preferences = settingsRepository.preferences.first()
-                    val activeProxyUrl = preferences.downloadProxyUrl.takeIf { preferences.downloadProxyEnabled }.orEmpty()
+                    val activeProxyUrl = effectiveDownloadProxyUrl(preferences.downloadProxyEnabled, preferences.downloadProxyUrl).orEmpty()
                     val diskCacheCapacityBytes = preferences.mediaCacheLimitMb.normalizedStreamCacheLimitMb().toLong() * BYTES_PER_MB
                     val targetStarted = System.nanoTime()
                     val suppliedTarget = request.toContentTargetOrNull()

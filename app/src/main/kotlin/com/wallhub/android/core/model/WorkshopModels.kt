@@ -129,6 +129,9 @@ data class WorkshopPage(
     val hasNextPage: Boolean,
     val totalCount: Int? = null,
     val totalPages: Int? = null,
+    // 作者社区档案页判定为私密壳页（同源数字根路径+无工坊标识+私密标记）时为真，
+    // 区别于普通无工坊内容的空页；默认 false 不影响既有调用方。
+    val privateAuthor: Boolean = false,
 )
 
 data class WorkshopInteraction(

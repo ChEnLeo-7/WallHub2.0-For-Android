@@ -8,6 +8,7 @@ import com.wallhub.android.core.database.FormalTaskRecordDao
 import com.wallhub.android.core.database.FormalTaskRecordEntity
 import com.wallhub.android.core.model.DownloadAction
 import com.wallhub.android.core.model.DownloadCredentialMode
+import com.wallhub.android.core.model.effectiveDownloadProxyUrl
 import com.wallhub.android.core.model.DownloadEnqueueResult
 import com.wallhub.android.core.model.DownloadRequest
 import com.wallhub.android.core.model.DownloadStatus
@@ -224,8 +225,7 @@ internal class RoomDownloadTaskRepository private constructor(
             if (workshopId <= 0L) return
             val preferences = settingsRepository.preferences.first()
             val proxyUrl =
-                preferences.downloadProxyUrl
-                    .takeIf { preferences.downloadProxyEnabled }
+                effectiveDownloadProxyUrl(preferences.downloadProxyEnabled, preferences.downloadProxyUrl)
                     .orEmpty()
             // What is worth warming is this client's target cache: the download worker's first step is the
             // same read. The depot side needs no warm-up here, because the Steam Content SDK resolves the

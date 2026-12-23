@@ -18,12 +18,15 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
@@ -105,7 +108,10 @@ internal fun HomeFilterDrawer(
     }
 
     val activeCount = draft.activeSectionCount() + exactPhrase.compareTo(false)
-    Column(modifier = modifier.fillMaxHeight()) {
+    // The drawer sheet draws edge-to-edge behind the status bar so its surface continues into the
+    // status bar area without a seam; the header keeps clearing the status bar icons by padding
+    // itself here instead of relying on the sheet's window insets.
+    Column(modifier = modifier.fillMaxHeight().windowInsetsPadding(WindowInsets.statusBars)) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(start = WallHubSpacing.md, top = WallHubSpacing.sm, end = WallHubSpacing.xs),
             verticalAlignment = Alignment.CenterVertically,

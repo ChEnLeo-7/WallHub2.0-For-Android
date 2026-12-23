@@ -182,6 +182,12 @@ fun SettingsRoute(
         }
     }
     val currentRequestReleaseInstall by rememberUpdatedState(requestReleaseInstall)
+    // 代理草稿脏状态提升到路由层：外部偏好更新仅在草稿未脏时 adoption，ProxySaved 效果清除脏标记。
+    var proxyUrl by rememberSaveable { mutableStateOf(preferences.downloadProxyUrl) }
+    var proxyDraftDirty by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(preferences.downloadProxyUrl) {
+        proxyUrl = settingsProxyDraftAdoptExternal(preferences.downloadProxyUrl, proxyUrl, proxyDraftDirty)
+    }
     LaunchedEffect(viewModel, context) {
         viewModel.effects.collect { effect ->
             when (effect) {
@@ -231,6 +237,10 @@ fun SettingsRoute(
                     }
                 }
                 is SettingsEffect.ShowMessage -> snackbarHostState.showSnackbar(effect.message)
+                SettingsEffect.ProxySaved -> {
+                    proxyDraftDirty = false
+                    snackbarHostState.showSnackbar(context.getString(R.string.settings_proxy_saved))
+                }
             }
         }
     }
@@ -245,6 +255,8 @@ fun SettingsRoute(
             appUpdateState = appUpdateState,
             workshopSourceCacheState = workshopSourceCacheState,
             openSteamSignIn = openSteamSignIn,
+            proxyUrl = proxyUrl,
+            onProxyUrlChanged = { proxyUrl = it; proxyDraftDirty = true },
             onBack = onBack,
             onAction = viewModel::onAction,
             onBenchmarkDoh = { viewModel.benchmarkDohEndpoints() },

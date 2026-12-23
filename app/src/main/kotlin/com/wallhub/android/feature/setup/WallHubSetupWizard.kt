@@ -267,13 +267,14 @@ class WallHubSetupViewModel
                 )
                 expectedEnabledDohEndpoints =
                     dohConfiguration.first.filterNot(dohConfiguration.second::contains)
-                settingsRepository.setDownloadPreferences(
+                // 原子单次编辑写地址与启用意图：存储层复检地址有效性，无效地址不会持久化为启用。
+                settingsRepository.setDownloadPreferencesAndEnable(
                     maxConcurrentDownloads = current.maxConcurrentDownloads,
                     chunkDownloadConcurrency = current.chunkDownloadConcurrency,
                     proxyUrl = proxyUrl,
                     mediaCacheLimitMb = current.mediaCacheLimitMb,
+                    enable = proxyEnabled,
                 )
-                settingsRepository.setDownloadProxyEnabled(proxyEnabled)
                 if (steamAccessEnabled) settingsRepository.setSteamAccessMode(SteamAccessMode.SMART_DOH)
                 settingsRepository.setSteamAccessEnabled(steamAccessEnabled)
                 settingsRepository.setSteamWorkshopDataSource(dataSource)
@@ -1058,23 +1059,31 @@ internal fun NetworkPage(
         ) {
             SetupAdaptiveColumns(
                 first = {
+            // Mirrors the settings page: the switch is never greyed out, and an invalid address
+            // never silently flips it off. The store re-checks the address when continuing, so an
+            // unsupported URL still cannot end up enabled.
             SetupToggle(
                 title = stringResource(R.string.settings_use_network_proxy),
                 description = stringResource(R.string.settings_use_network_proxy_description),
                 checked = proxyEnabled,
-                enabled = isSupportedDownloadProxyUrl(proxyUrl),
                 onCheckedChange = { proxyEnabled = it },
             )
-            if (proxyEnabled || !isSupportedDownloadProxyUrl(proxyUrl)) {
+            // 与设置页一致：输入项默认隐藏，仅开关打开时显示；脏草稿不强迫显隐违背关态语义。
+            if (proxyEnabled) {
                 OutlinedTextField(
                     value = proxyUrl,
-                    onValueChange = {
-                        proxyUrl = it
-                        if (!isSupportedDownloadProxyUrl(it)) proxyEnabled = false
-                    },
+                    onValueChange = { proxyUrl = it },
                     modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                     singleLine = true,
                     label = { Text(stringResource(R.string.settings_proxy_field_label)) },
+                )
+            }
+            if (proxyEnabled && !isSupportedDownloadProxyUrl(proxyUrl)) {
+                Text(
+                    text = stringResource(R.string.settings_proxy_switch_disabled_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(top = 4.dp),
                 )
             }
             if (wallHubStyle().capabilities.bettboxSurfaces) {

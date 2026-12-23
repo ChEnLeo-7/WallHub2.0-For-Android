@@ -65,6 +65,10 @@ import org.uwuaosp.compose.settingslib.SettingsPreferenceGroupScope
 internal fun useExpandedSettingsLayout(windowLayout: WallHubWindowLayout): Boolean =
     windowLayout == WallHubWindowLayout.EXPANDED
 
+/** 草稿脏时优先保留用户输入，避免外部偏好更新（如向导写入）静默覆盖未保存编辑。 */
+internal fun settingsProxyDraftAdoptExternal(saved: String, draft: String, draftDirty: Boolean): String =
+    if (draftDirty) draft else saved
+
 internal fun initialSettingsPage(
     openSteamSignIn: Boolean,
     expanded: Boolean,
@@ -86,6 +90,8 @@ fun SettingsScreen(
     appUpdateState: AppUpdateUiState,
     workshopSourceCacheState: WorkshopSourceCacheUiState,
     openSteamSignIn: Boolean = false,
+    proxyUrl: String,
+    onProxyUrlChanged: (String) -> Unit,
     onBack: () -> Unit,
     onAction: (SettingsAction) -> Unit,
     onBenchmarkDoh: suspend () -> Unit,
@@ -154,9 +160,6 @@ fun SettingsScreen(
     val onMpkgConversionPresetChange: (MpkgConversionPreset) -> Unit = {
         onAction(SettingsAction.MpkgConversionPresetChanged(it))
     }
-    val onDownloadProxyEnabledChange: (Boolean) -> Unit = {
-        onAction(SettingsAction.DownloadProxyEnabledChanged(it))
-    }
     val onOnlineStreamCacheLimitChange: (Int) -> Unit = {
         onAction(SettingsAction.OnlineStreamCacheLimitChanged(it))
     }
@@ -218,8 +221,11 @@ fun SettingsScreen(
     var customAccentColor by remember(preferences.customAccentColor) {
         mutableStateOf(preferences.customAccentColor)
     }
-    var proxyUrl by remember(preferences.downloadProxyUrl) {
-        mutableStateOf(preferences.downloadProxyUrl)
+    val onDownloadProxyEnabledChange: (Boolean) -> Unit = {
+        onAction(SettingsAction.DownloadProxyEnabledChanged(it))
+    }
+    val onProxySave: (String, Boolean) -> Unit = { url, enable ->
+        onAction(SettingsAction.ProxySaveAndEnable(url, enable))
     }
     var steamApiKey by remember(preferences.steamApiKey) {
         mutableStateOf(preferences.steamApiKey)
@@ -355,10 +361,8 @@ fun SettingsScreen(
                     onHomePreferencesChange = onHomePreferencesChange,
                     onHomePaginationModeChange = onHomePaginationModeChange,
                     onHomeSearchFabChange = onHomeSearchFabChange,
-                    onHomeFiltersRememberedChange = onHomeFiltersRememberedChange,
                     onHomeTopInfoChange = onHomeTopInfoChange,
                     onHomeBottomBarAutoHideChange = onHomeBottomBarAutoHideChange,
-                    onInteractionHapticsChange = onInteractionHapticsChange,
                 )
             }
 
@@ -378,16 +382,20 @@ fun SettingsScreen(
                                 diagnosticExportState = diagnosticExportState,
                                 notificationsGranted = notificationsGranted,
                                 proxyUrl = proxyUrl,
-                                onProxyUrlChanged = { proxyUrl = it },
+                                onProxyUrlChanged = onProxyUrlChanged,
                                 steamApiKey = steamApiKey,
                                 onSteamApiKeyChanged = { steamApiKey = it },
                                 onLanguageChange = { onAction(SettingsAction.LanguageChanged(it)) },
                                 onMatureContentEnabledChange = { enabled ->
                                     saveHomePreferences(matureContentEnabled = enabled)
                                 },
+                                onHomeFiltersRememberedChange = onHomeFiltersRememberedChange,
+                                onInteractionHapticsChange = onInteractionHapticsChange,
+                                onHomePreferencesChange = onHomePreferencesChange,
                                 onDownloadPreferencesChange = onDownloadPreferencesChange,
                                 onMpkgConversionPresetChange = onMpkgConversionPresetChange,
                                 onDownloadProxyEnabledChange = onDownloadProxyEnabledChange,
+                                onProxySave = onProxySave,
                                 onOnlineStreamCacheLimitChange = onOnlineStreamCacheLimitChange,
                                 onClearOnlineStreamCache = onClearOnlineStreamCache,
                                 workshopSourceCacheState = workshopSourceCacheState,
@@ -434,9 +442,13 @@ private fun SettingsCategoryContent(
     onSteamApiKeyChanged: (String) -> Unit,
     onLanguageChange: (AppLanguage) -> Unit,
     onMatureContentEnabledChange: (Boolean) -> Unit,
+    onHomeFiltersRememberedChange: (Boolean) -> Unit,
+    onInteractionHapticsChange: (Boolean) -> Unit,
+    onHomePreferencesChange: (Int, Int, Boolean, com.wallhub.android.core.model.HomeCardAction, Boolean) -> Unit,
     onDownloadPreferencesChange: (Int, Int, String, Int) -> Unit,
     onMpkgConversionPresetChange: (MpkgConversionPreset) -> Unit,
     onDownloadProxyEnabledChange: (Boolean) -> Unit,
+    onProxySave: (String, Boolean) -> Unit,
     onOnlineStreamCacheLimitChange: (Int) -> Unit,
     onClearOnlineStreamCache: () -> Unit,
     workshopSourceCacheState: WorkshopSourceCacheUiState,
@@ -467,10 +479,24 @@ private fun SettingsCategoryContent(
             BasicSettingsContent(
                 appLanguage = appLanguage,
                 matureContentEnabled = preferences.matureContentEnabled,
+                homeFiltersRemembered = preferences.homeFiltersRemembered,
+                interactionHapticsEnabled = preferences.interactionHapticsEnabled,
+                multiSelectFilters = preferences.homeFilterMultiSelect,
                 diagnosticExportState = diagnosticExportState,
                 notificationsGranted = notificationsGranted,
                 onLanguageChange = onLanguageChange,
                 onMatureContentEnabledChange = onMatureContentEnabledChange,
+                onHomeFiltersRememberedChange = onHomeFiltersRememberedChange,
+                onInteractionHapticsChange = onInteractionHapticsChange,
+                onMultiSelectFiltersChange = { enabled ->
+                    onHomePreferencesChange(
+                        preferences.homePageSize,
+                        preferences.homeColumns,
+                        enabled,
+                        preferences.homeCardAction,
+                        preferences.matureContentEnabled,
+                    )
+                },
                 onExportDiagnostics = onExportDiagnostics,
                 onRequestNotifications = onRequestNotifications,
             )
@@ -485,6 +511,7 @@ private fun SettingsCategoryContent(
                 onDownloadPreferencesChange = onDownloadPreferencesChange,
                 onMpkgConversionPresetChange = onMpkgConversionPresetChange,
                 onDownloadProxyEnabledChange = onDownloadProxyEnabledChange,
+                onProxySave = onProxySave,
                 workshopSourceCacheState = workshopSourceCacheState,
                 onWorkshopSourceCacheEnabledChange = onWorkshopSourceCacheEnabledChange,
                 onWorkshopSourceCacheBudgetChange = onWorkshopSourceCacheBudgetChange,

@@ -43,6 +43,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -178,6 +179,7 @@ class SettingsViewModel
                     )
                 is SettingsAction.MpkgConversionPresetChanged -> setMpkgConversionPreset(action.preset)
                 is SettingsAction.DownloadProxyEnabledChanged -> setDownloadProxyEnabled(action.enabled)
+                is SettingsAction.ProxySaveAndEnable -> setDownloadPreferencesAndEnable(action.proxyUrl, action.enable)
                 is SettingsAction.OnlineStreamCacheLimitChanged -> setOnlineStreamCacheLimitMb(action.limitMb)
                 SettingsAction.ClearOnlineStreamCache -> clearOnlineStreamCache()
                 is SettingsAction.WorkshopSourceCacheEnabledChanged -> setWorkshopSourceCacheEnabled(action.enabled)
@@ -428,7 +430,38 @@ class SettingsViewModel
         }
 
         private fun setDownloadProxyEnabled(enabled: Boolean) {
-            viewModelScope.launch { settingsRepository.setDownloadProxyEnabled(enabled) }
+            viewModelScope.launch {
+                runCatching { settingsRepository.setDownloadProxyEnabled(enabled) }
+                    .onFailure { error ->
+                        // 协程惯例：取消异常必须重抛，不能当作存储失败误报 snackbar。
+                        if (error is CancellationException) throw error
+                        effectChannel.send(
+                            SettingsEffect.ShowMessage(context.getString(R.string.settings_proxy_save_failed)),
+                        )
+                    }
+            }
+        }
+
+        private fun setDownloadPreferencesAndEnable(proxyUrl: String, enable: Boolean) {
+            viewModelScope.launch {
+                runCatching {
+                    val current = settingsRepository.preferences.first()
+                    settingsRepository.setDownloadPreferencesAndEnable(
+                        maxConcurrentDownloads = current.maxConcurrentDownloads,
+                        chunkDownloadConcurrency = current.chunkDownloadConcurrency,
+                        proxyUrl = proxyUrl,
+                        mediaCacheLimitMb = current.mediaCacheLimitMb,
+                        enable = enable,
+                    )
+                    effectChannel.send(SettingsEffect.ProxySaved)
+                }.onFailure { error ->
+                    // 协程惯例：取消异常必须重抛，不能当作存储失败误报 snackbar。
+                    if (error is CancellationException) throw error
+                    effectChannel.send(
+                        SettingsEffect.ShowMessage(context.getString(R.string.settings_proxy_save_failed)),
+                    )
+                }
+            }
         }
 
         private fun setSteamAccessEnabled(enabled: Boolean) {

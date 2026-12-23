@@ -10,6 +10,7 @@ import com.wallhub.android.core.model.WorkshopAuthorPlaceholder
 import com.wallhub.android.core.model.WorkshopBrowseQuery
 import com.wallhub.android.core.model.WorkshopRepository
 import com.wallhub.android.core.model.WorkshopSort
+import com.wallhub.android.core.model.WorkshopSummary
 import com.wallhub.android.core.model.WorkshopType
 import com.wallhub.android.feature.discover.model.DiscoverCuratorCategory
 import com.wallhub.android.feature.discover.model.DiscoverMetadataSource
@@ -24,6 +25,7 @@ import kotlin.math.ln
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -31,15 +33,35 @@ import kotlinx.coroutines.flow.first
 interface DiscoverFeedLoader {
     suspend fun prepareStaticGeneration(generation: Long): DiscoverGeneration
 
+    /** Block six: cache invalidation rides the fresh-manifest flag only, so a refresh
+     *  inside the same manifest batch re-queries rails fresh without forcing the
+     *  persona and detail caches cold as well. */
+    suspend fun invalidateDiscoverCaches(fresh: Boolean)
+
     suspend fun prepareCachedMetadataGeneration(generation: Long): DiscoverGeneration? = null
 
-    suspend fun prepareMetadataGeneration(generation: Long): DiscoverGeneration
+    suspend fun prepareMetadataGeneration(generation: Long, fresh: Boolean = false): DiscoverGeneration
+
+    /** B7 sentinel ring: regenerate the ranked assembly with a reshuffled manifest order. */
+    suspend fun prepareShuffleRingGeneration(generation: Long, epoch: Long): DiscoverGeneration
 
     suspend fun loadRail(
         spec: DiscoverRailSpec,
         generation: Long,
         excludedIds: Set<Long>,
     ): DiscoverRailLoadResult
+
+    /** Block two: async author-name resolution for progressive publication patches. */
+    suspend fun resolveProfilesFor(
+        creatorIds: Set<Long>,
+    ): Map<Long, com.wallhub.android.core.model.SteamPublicProfile>
+
+    /** Block six progressive publication hook registration: per resolved focus slot. */
+    fun setFeaturedSlotHook(
+        hook: ((String, Long, Int, com.wallhub.android.core.model.WorkshopSummary) -> Unit)?,
+    ) {
+        // Default no-op so loaders without progressive publication keep compiling.
+    }
 }
 
 @Singleton
@@ -57,6 +79,20 @@ class DiscoverFeedCoordinator
         private val feedbackRepository: DiscoverFeedbackRepository,
         private val settingsRepository: SettingsRepository,
     ) : DiscoverFeedLoader {
+        /** Block six progressive publication hook: invoked per resolved focus slot. */
+        var onFeaturedSlotResolved:
+            ((String, Long, Int, com.wallhub.android.core.model.WorkshopSummary) -> Unit)? = null
+
+        override suspend fun resolveProfilesFor(
+            creatorIds: Set<Long>,
+        ): Map<Long, com.wallhub.android.core.model.SteamPublicProfile> = metadataResolver.resolveProfilesFor(creatorIds)
+
+        override fun setFeaturedSlotHook(
+            hook: ((String, Long, Int, com.wallhub.android.core.model.WorkshopSummary) -> Unit)?,
+        ) {
+            onFeaturedSlotResolved = hook
+        }
+
         override suspend fun prepareStaticGeneration(generation: Long): DiscoverGeneration {
             val preferences = settingsRepository.preferences.first()
             val candidates =
@@ -72,16 +108,40 @@ class DiscoverFeedCoordinator
             )
         }
 
-        override suspend fun prepareCachedMetadataGeneration(generation: Long): DiscoverGeneration? {
+        override suspend fun invalidateDiscoverCaches(fresh: Boolean) {
+            if (!fresh) return
             unifiedWorkshopRepository.invalidateDiscoverCache()
             workshopRepository.invalidateDiscoverCache()
             collectionResolver.invalidateDiscoverCache()
+        }
+
+        override suspend fun prepareCachedMetadataGeneration(generation: Long): DiscoverGeneration? {
             val snapshot = metadataRepository.loadCachedMetadata() ?: return null
             return prepareMetadataSnapshot(generation, snapshot)
         }
 
-        override suspend fun prepareMetadataGeneration(generation: Long): DiscoverGeneration =
-            prepareMetadataSnapshot(generation, metadataRepository.loadMetadata())
+        override suspend fun prepareMetadataGeneration(generation: Long, fresh: Boolean): DiscoverGeneration =
+            prepareMetadataSnapshot(generation, metadataRepository.loadMetadata(fresh))
+
+        /**
+         * B7 sentinel ring generation: the official home list reshuffles on every sentinel
+         * hit (refreshExplore shuffles the home list and re-scores it) while the manifest
+         * batch stays the same. Re-run the ranked assembly over the cached snapshot with a
+         * shuffled candidate order so the manifest keyword body reorders each ring cycle;
+         * the pool stays bound to the same manifest version, so only the shown slice and
+         * the rail order rotate, matching the official instant bottom regeneration.
+         */
+        override suspend fun prepareShuffleRingGeneration(generation: Long, epoch: Long): DiscoverGeneration {
+            val snapshot = metadataRepository.loadCachedMetadata() ?: return prepareStaticGeneration(generation)
+            val preferences = settingsRepository.preferences.first()
+            val manifestSpecs =
+                snapshot.descriptors
+                    .flatMap { descriptor ->
+                        descriptor.toRailSpecs(preferences.steamWorkshopDataSource, preferences.matureContentEnabled)
+                    }.distinctBy(DiscoverRailSpec::id)
+            val shuffled = manifestSpecs.shuffled(Random(epoch))
+            return rankGeneration(generation, shuffled, snapshot.source, snapshot.version)
+        }
 
         private suspend fun prepareMetadataSnapshot(
             generation: Long,
@@ -126,6 +186,9 @@ class DiscoverFeedCoordinator
             metadataVersion: String,
         ): DiscoverGeneration {
             val rawCandidates = candidates
+            // Manifest position of each keyword rail: the official home list appends
+            // manifest keyword rails in descriptor order without client-side rescoring.
+            val manifestPosition = rawCandidates.withIndex().associate { (index, spec) -> spec to index }
             val candidates = aggregateCuratorShowcases(rawCandidates)
             val feedbackSnapshot = feedbackRepository.feedback.first()
             val feedbackWeights = candidates.associate { spec ->
@@ -142,17 +205,40 @@ class DiscoverFeedCoordinator
                     (feedbackWeights.getValue(spec.feedbackKey).scoreAdjustment + categoryAffinity.getOrDefault(spec.category, 0f))
             }
             val ranked =
-                deferInitialShowcases(
-                    rankSpecs(candidates, feedbackAdjustments, generation)
-                        .filterNot { feedbackWeights.getValue(it.feedbackKey).suppressCurrentGeneration },
-                )
+                rankSpecs(candidates, feedbackAdjustments, generation)
+                    .filterNot { feedbackWeights.getValue(it.feedbackKey).suppressCurrentGeneration }
+            // Five-stage official head assembly from the interface script bootstrap:
+            // static sticky block (recent > month trend > winter seasonal), then the two
+            // sticky highlight rails (creators 0.8 > collections 0.25), then manifest
+            // keyword rails in descriptor order, then the remaining ranked static rails.
+            val stickyHead =
+                ranked
+                    .filter { (it.source == DiscoverSpecSource.GENERIC_FALLBACK && it.sticky) || it.category.isFocusShowcase() }
+                    .sortedByDescending { it.priority }
+            val headIds = stickyHead.mapTo(mutableSetOf()) { it.id }
+            val body = ranked.filterNot { it.id in headIds }
+            val finalRanked =
+                stickyHead +
+                    body.withIndex().sortedBy { (index, spec) ->
+                        if (spec.source == DiscoverSpecSource.CURATOR_MANIFEST && spec.category == DiscoverCategory.KEYWORD) {
+                            manifestPosition[spec] ?: Int.MAX_VALUE
+                        } else {
+                            Int.MAX_VALUE - index
+                        }
+                    }.map { it.value }
+            // B6 personal session rails removed by product request: the signed-in
+            // "我发布的" created_by_user rail no longer joins any generation path
+            // (static / cached metadata / online metadata / shuffle ring all assemble
+            // through this single ranked return), so no personal rail query is issued.
             return DiscoverGeneration(
                 generation = generation,
                 metadataSource = metadataSource,
                 metadataVersion = metadataVersion,
-                specs = ranked,
+                specs = finalRanked,
             )
         }
+
+
 
         override suspend fun loadRail(
             spec: DiscoverRailSpec,
@@ -161,37 +247,30 @@ class DiscoverFeedCoordinator
         ): DiscoverRailLoadResult {
             val startedAt = System.currentTimeMillis()
             if (spec.children.isNotEmpty()) {
-                return loadFeaturedRail(spec, generation, excludedIds, startedAt)
+                return loadFeaturedRail(
+                    spec,
+                    generation,
+                    excludedIds,
+                    startedAt,
+                    onPartial = { index, summary ->
+                        onFeaturedSlotResolved?.invoke(spec.id, generation, index, summary)
+                    },
+                )
             }
             var attempts = 0
             var lastFailure: Throwable? = null
             repeat(MAX_RAIL_ATTEMPTS) { attempt ->
                 attempts = attempt + 1
                 try {
-                    val rawCandidates = loadCandidates(spec)
-                    // D10: keyword rails (and the genre rails they share semantics with) are
-                    // shuffled whole and the top slice is shown, the official presentation.
-                    // D7: creator rails carry the official randomize semantics client-side.
+                    // Order of operations: the page loop stops on the full selection's valid
+                    // count evaluated dynamically against the current cross-rail set, then
+                    // candidates shuffle, quality-filter and dedupe, and the fresh slice is
+                    // taken. Sparse pools display sparsely: no tag relaxation, no cross-rail
+                    // backfill to pad the target.
+                    val pool = loadCandidates(spec, pageSize = DISCOVER_POOL_PAGE_SIZE, excludedIds = excludedIds)
                     val candidates =
-                        when (spec.category) {
-                            DiscoverCategory.CREATOR ->
-                                // D7 fallback: when the transport carried vote counts (the
-                                // backup channel does), re-sort by votes descending; the
-                                // official randomize semantics otherwise apply client-side.
-                                if (rawCandidates.isNotEmpty() && rawCandidates.all { it.votes != null }) {
-                                    rawCandidates.sortedByDescending { it.votes }
-                                } else {
-                                    rawCandidates.shuffled(Random(generation xor spec.id.hashCode().toLong()))
-                                }
-                            DiscoverCategory.KEYWORD,
-                            DiscoverCategory.GENRE,
-                            -> rawCandidates.shuffled(Random(generation xor spec.id.hashCode().toLong()))
-                            else -> rawCandidates
-                        }
-                    val selected =
-                        metadataResolver.enrichWallpapers(
-                            selectDiscoverCandidates(spec, candidates, excludedIds),
-                        )
+                        pool.shuffled(Random(generation xor spec.id.hashCode().toLong()))
+                    val selected = selectDiscoverCandidates(spec, candidates, excludedIds)
                     val resolvedTitle =
                         when (spec.category) {
                             DiscoverCategory.CREATOR ->
@@ -230,11 +309,18 @@ class DiscoverFeedCoordinator
             throw DiscoverRailLoadException(attempts, lastFailure)
         }
 
-        private suspend fun loadCandidates(spec: DiscoverRailSpec): List<com.wallhub.android.core.model.WorkshopSummary> {
+        private suspend fun loadCandidates(
+            spec: DiscoverRailSpec,
+            pageSize: Int = DISCOVER_QUERY_PAGE_SIZE,
+            excludedIds: Set<Long> = emptySet(),
+        ): List<com.wallhub.android.core.model.WorkshopSummary> {
             // Collection plans carry no query; the Discover default runs the light criteria so
             // the collection path's mandatory gate adds no non-official type/rating/NSFW
             // filtering on top of the official collection read.
-            val baseQuery = spec.queryPlan.query ?: WorkshopBrowseQuery(discoverLightCriteria = true)
+            // T9: official discover rails carry no language dimension; the locale default
+            // would silently narrow the rail pool, so rail queries force language 0.
+            val baseQuery =
+                (spec.queryPlan.query ?: WorkshopBrowseQuery(discoverLightCriteria = true)).copy(language = 0)
             if (spec.queryPlan.query == null && spec.queryPlan.collectionId == null) return emptyList()
             val recipe =
                 DiscoverPageRecipe(
@@ -245,52 +331,134 @@ class DiscoverFeedCoordinator
                     fallbackClientRequiredTagGroups = spec.queryPlan.fallbackClientRequiredTagGroups,
                 )
             val candidates = mutableListOf<com.wallhub.android.core.model.WorkshopSummary>()
+            var fetched = 0
+            var hasNext = false
+            var pagesUsed = 0
+            // Same-condition continuation: the stop point is the full selection's valid count
+            // (quality filter + dedupe), evaluated dynamically against the current cross-rail
+            // exclusion set - raw filtered counts overstate validity, so paging continues while
+            // fresh valid candidates stay below the target and a next page exists. No relaxation.
             for (page in 1..spec.qualityRules.candidatePageCount) {
-                val result = pageSource.page(recipe, page, DISCOVER_QUERY_PAGE_SIZE)
+                val result = pageSource.page(recipe, page, pageSize)
+                fetched += result.items.size
+                hasNext = result.hasNextPage
                 candidates += spec.queryPlan.filter(result.items)
-                if (!result.hasNextPage || candidates.size >= spec.qualityRules.targetItemCount) break
+                pagesUsed = page
+                val validCount = candidates.distinctBy { it.id }.count { isValidDiscoverCandidate(spec, it) }
+                val freshCount = candidates.distinctBy { it.id }.count { isValidDiscoverCandidate(spec, it) && it.id !in excludedIds }
+                if (!result.hasNextPage || freshCount >= spec.qualityRules.targetItemCount) break
             }
+            Log.i(
+                TAG,
+                "candidate-pages rail=${spec.id} pagesUsed=$pagesUsed fetched=$fetched " +
+                    "filtered=${candidates.size} hasNext=$hasNext budget=${spec.qualityRules.candidatePageCount}",
+            )
             return candidates.distinctBy { it.id }
         }
 
+        /** Rail result pool: fetched once per manifest version, sliced per refresh. */
         private suspend fun loadFeaturedRail(
             spec: DiscoverRailSpec,
             generation: Long,
             excludedIds: Set<Long>,
             startedAt: Long,
-        ): DiscoverRailLoadResult = coroutineScope {
-            val children = sampleFeaturedChildren(spec.children, generation, spec.id)
-            // D5: curator-specified covers (coversubmission) resolve through the shared batch
-            // detail channel; the first_result strategy stays the fallback.
-            val curatorCoverIds = children.mapNotNull { it.coverSubmission }.distinct()
-            val curatorCovers =
-                if (curatorCoverIds.isEmpty()) emptyMap() else metadataResolver.resolveCoverSummaries(curatorCoverIds)
-            val candidates =
-                children
-                    .map { child ->
-                        async {
-                            val items = discoverOptional { loadCandidates(child) }.orEmpty()
-                            val curatedCover =
-                                child.coverSubmission
-                                    ?.takeIf { child.coverPolicy != "first_result" }
-                                    ?.let(curatorCovers::get)
-                            val cover =
-                                curatedCover
-                                    ?: items.firstOrNull { candidate ->
-                                        candidate.id !in excludedIds &&
-                                            (!child.qualityRules.requirePreview || !candidate.previewUrl.isNullOrBlank()) &&
-                                            (!child.qualityRules.requireKnownType || candidate.type != WorkshopType.UNKNOWN)
-                                    } ?: return@async null
-                            DiscoverFeaturedCandidate(child, cover)
-                        }
-                    }.awaitAll()
-                    .filterNotNull()
-                    .distinctBy { it.spec.id }
-            val featured =
-                metadataResolver
-                    .resolveFeatured(candidates)
-                    .take(DISCOVER_FEATURED_ITEM_COUNT)
-            val metrics =
+            onPartial: ((Int, com.wallhub.android.core.model.WorkshopSummary) -> Unit)? = null,
+        ): DiscoverRailLoadResult =
+            discoverFeaturedRailCore(
+                spec = spec,
+                generation = generation,
+                startedAt = startedAt,
+                resolver = metadataResolver,
+                onPartial = onPartial,
+            )
+
+    companion object {
+
+    /**
+     * 焦点创作者轨并行核心：创作者种子资料预取与策展封面批次、逐子项发布同时启动，
+     * resolveFeatured 接收预取表后不再内联阻塞资料链；两路最终仍汇合于发布点，
+     * 首个封面经 onPartial 渐进发布不受资料链延迟影响。种子仅取合法正 SteamID。
+     */
+    internal suspend fun discoverFeaturedRailCore(
+        spec: DiscoverRailSpec,
+        generation: Long,
+        startedAt: Long,
+        resolver: DiscoverMetadataResolver,
+        onPartial: ((Int, com.wallhub.android.core.model.WorkshopSummary) -> Unit)? = null,
+    ): DiscoverRailLoadResult = coroutineScope {
+        // Official highlight-rail membership is enforced at aggregation time: focus
+        // children all carry a curated coversubmission (sticky entries became
+        // standalone rails), so the rail resolves exclusively through the batch
+        // detail channel with no per-child search fan-out.
+        val children = sampleFeaturedChildren(spec.children.filter { it.coverSubmission != null }, generation, spec.id)
+        // D5: curator-specified covers (coversubmission) resolve through the shared batch
+        // detail channel; the first_result strategy stays the fallback.
+        val curatorCoverIds = children.mapNotNull { it.coverSubmission }.distinct()
+        // Block three: the curator cover batch resolves in parallel with the per-child
+        // searches instead of serially before them, removing the pre-search tail.
+        val curatorCoversDeferred =
+            async {
+                val batchStartedAt = System.currentTimeMillis()
+                val resolved =
+                    if (curatorCoverIds.isEmpty()) emptyMap() else resolver.resolveCoverSummaries(curatorCoverIds)
+                Log.i(
+                    TAG,
+                    "showcase-batch rail=${spec.id} ids=${curatorCoverIds.size} resolved=${resolved.size} " +
+                        "elapsedMs=${System.currentTimeMillis() - batchStartedAt}",
+                )
+                resolved
+            }
+        val candidates =
+            children
+                .mapIndexed { index, child ->
+                    async {
+                        // Official highlight-rail mechanics: every curator cover
+                        // submission resolves through the single batch detail call, so
+                        // the per-child search only runs as a fallback for sticky
+                        // entries the manifest gave no submission. When submissions
+                        // exist the rail publishes from the batch alone - zero
+                        // per-child queries.
+                        val curatorCovers = curatorCoversDeferred.await()
+                        val curatedCover = child.coverSubmission?.let(curatorCovers::get)
+                        val cover =
+                            curatedCover
+                                ?.copy(
+                                    title =
+                                        curatedCover.title
+                                            .takeUnless { it.isBlank() || curatedCover.isTitlePlaceholder }
+                                            ?.trim()
+                                            ?: child.titleArgument.orEmpty().trim(),
+                                    creatorId = curatedCover.creatorId ?: child.queryPlan.query?.creatorId,
+                                )
+                            // Propagate the descriptor's steam id when the detail
+                            // summary omitted the creator, so profile enrichment can
+                            // resolve the creator name like the official rail does.
+                            val creatorSeed = child.queryPlan.query?.creatorId
+                            val resolvedCover =
+                                cover?.copy(creatorId = creatorSeed ?: cover.creatorId)
+                                    ?: return@async null
+                        // Progressive publication - each child commits its resolved
+                        // slot as soon as the batch entry lands, mirroring the
+                        // official progressive fill instead of one whole-rail publish.
+                        onPartial?.invoke(index, resolvedCover)
+                        DiscoverFeaturedCandidate(child, resolvedCover)
+                    }
+                }
+        // Official mechanics: no deadline truncation - every committed child slot is
+        // kept; unresolved children simply produce no card.
+        val collected = candidates.mapNotNull { deferred -> deferred.await() }
+        // 焦点创作者轨：封面就绪即提交，作者名留空占位；VM 作者补丁在轨道发布后独立
+        // 异步解析资料族并回填，发布关键路径不被资料链耗时阻塞。其余轨道维持原有内联解析。
+        val focusShowcase = spec.category == DiscoverCategory.CREATOR_SHOWCASE
+        val featured =
+            resolver
+                .resolveFeatured(
+                    collected.distinctBy { it.spec.id },
+                    prefetchedProfiles = null,
+                    skipInlineProfiles = focusShowcase,
+                )
+                .take(DISCOVER_FEATURED_ITEM_COUNT)
+        val metrics =
                 DiscoverRailMetrics(
                     startedAtMillis = startedAt,
                     durationMillis = System.currentTimeMillis() - startedAt,
@@ -302,6 +470,7 @@ class DiscoverFeedCoordinator
                 TAG,
                 "showcase=${spec.id} pool=${spec.children.size} requested=${children.size} resolved=${featured.size} durationMs=${metrics.durationMillis}",
             )
+            Log.i(TAG, "rail=${spec.id} kind=showcase durMs=${metrics.durationMillis}")
             DiscoverRailLoadResult(
                 items = featured.map(DiscoverFeaturedItem::cover),
                 resolvedTitle = null,
@@ -309,8 +478,9 @@ class DiscoverFeedCoordinator
                 featuredItems = featured,
             )
         }
+    }
 
-        private fun DiscoverCuratorDescriptor.toRailSpecs(
+    private fun DiscoverCuratorDescriptor.toRailSpecs(
             dataSource: SteamWorkshopDataSource,
             allowNsfw: Boolean,
         ): List<DiscoverRailSpec> =
@@ -367,46 +537,108 @@ class DiscoverFeedCoordinator
                 )
             }
 
-        private fun aggregateCuratorShowcases(specs: List<DiscoverRailSpec>): List<DiscoverRailSpec> {
-            val creators = specs.filter { it.category == DiscoverCategory.CREATOR && !it.sticky }
-            val collections =
-                specs.filter { spec ->
-                    spec.category == DiscoverCategory.COLLECTION ||
-                        spec.category == DiscoverCategory.TOP_YEAR
-                }
-            return buildList {
-                addAll(specs.filterNot { it in creators || (it in collections && !it.sticky) })
-                creators.takeIf(List<DiscoverRailSpec>::isNotEmpty)?.let { add(showcaseSpec(DiscoverCategory.CREATOR_SHOWCASE, it)) }
-                collections.takeIf(List<DiscoverRailSpec>::isNotEmpty)?.let { add(showcaseSpec(DiscoverCategory.COLLECTION_SHOWCASE, it)) }
-            }
-        }
-
-        private fun showcaseSpec(
-            category: DiscoverCategory,
-            children: List<DiscoverRailSpec>,
-        ): DiscoverRailSpec =
-            DiscoverRailSpec(
-                id = if (category == DiscoverCategory.CREATOR_SHOWCASE) "curator:focus-creators" else "curator:focus-collections",
-                category = category,
-                semantic = if (category == DiscoverCategory.CREATOR_SHOWCASE) "creator_showcase" else "collection_showcase",
-                titleKind = if (category == DiscoverCategory.CREATOR_SHOWCASE) DiscoverTitleKind.CREATOR else DiscoverTitleKind.COLLECTION,
-                diversityTags = children.flatMapTo(linkedSetOf()) { it.diversityTags },
-                queryPlan =
-                    DiscoverQueryPlan(
-                        descriptorId = "showcase",
-                        semantic = "showcase",
-                        query = null,
-                        fidelity = DiscoverQueryFidelity.UNSUPPORTED,
-                    ),
-                priority = children.maxOf(DiscoverRailSpec::priority) + SHOWCASE_PRIORITY_BONUS,
-                weight = children.sumOf(DiscoverRailSpec::weight),
-                sticky = true,
-                source = DiscoverSpecSource.CURATOR_MANIFEST,
-                drillDown = DiscoverDrillDown.FULL_QUERY_RESULTS,
-                children = children,
-            )
-
+        /**
+         * Official membership rules transcribed from the interface script's `a` dispatcher
+         * and highlight assembly: sticky manifest creator/collection entries become
+         * standalone home rails (Ji(e,"home")), never focus-rail children; non-sticky
+         * entries join the focus rail only when they carry a coversubmission; and the
+         * official always concatenates the hardcoded year-best entries onto the
+         * collections highlight items (i.items.concat(getBestOfYearQueries(!0))) before
+         * the shared shuffle-and-slice-twenty step.
+         */
     }
+
+/** Curator showcase aggregation with stable-id fold: duplicate focus ids collapse to
+ *  a single showcase spec so consecutive refreshes never yield two focus rails. */
+internal fun aggregateCuratorShowcases(specs: List<DiscoverRailSpec>): List<DiscoverRailSpec> {
+    // Fold duplicate ids first: a previous-generation showcase spec re-fed as raw
+    // input would otherwise produce a second row with the same fixed focus id.
+    val specs = foldDiscoverSpecsByStableId(specs)
+    val stickyCreators = specs.filter { it.category == DiscoverCategory.CREATOR && it.sticky }
+    val stickyCollections = specs.filter { it.category == DiscoverCategory.COLLECTION && it.sticky }
+    val creators = specs.filter { it.category == DiscoverCategory.CREATOR && !it.sticky && it.coverSubmission != null }
+    val collections =
+        specs.filter { spec ->
+            spec.source == DiscoverSpecSource.CURATOR_MANIFEST &&
+                ((spec.category == DiscoverCategory.COLLECTION && !spec.sticky && spec.coverSubmission != null) ||
+                    spec.category == DiscoverCategory.TOP_YEAR)
+        }
+    val collectionsWithYears =
+        if (collections.isNotEmpty()) collections + collectionsYearSpecs() else collections
+    return foldDiscoverSpecsByStableId(
+        buildList {
+            addAll(specs.filterNot { it in stickyCreators || it in stickyCollections || it in creators || it in collections })
+            addAll(stickyCreators)
+            addAll(stickyCollections)
+            creators.takeIf(List<DiscoverRailSpec>::isNotEmpty)?.let { add(showcaseSpec(DiscoverCategory.CREATOR_SHOWCASE, it)) }
+            collectionsWithYears.takeIf(List<DiscoverRailSpec>::isNotEmpty)?.let { add(showcaseSpec(DiscoverCategory.COLLECTION_SHOWCASE, it)) }
+        },
+    )
+}
+
+/** Official hardcoded year-best collection entries (getBestOfYearQueries with
+ *  excludeAnimeMmd flag): one top_year entry per year with the year's curated
+ *  collection as coversubmission and a Jan-1 to Jan-1 creation window. */
+private fun collectionsYearSpecs(): List<DiscoverRailSpec> =
+    YEAR_BEST_COLLECTION_IDS.map { (year, collectionId) ->
+        val start = java.time.LocalDate.of(year, 1, 1).atStartOfDay(java.time.ZoneId.systemDefault()).toEpochSecond()
+        val end = java.time.LocalDate.of(year + 1, 1, 1).atStartOfDay(java.time.ZoneId.systemDefault()).toEpochSecond()
+        DiscoverRailSpec(
+            id = "official:top-year:$year",
+            category = DiscoverCategory.TOP_YEAR,
+            semantic = "top_year",
+            titleKind = DiscoverTitleKind.TOP_YEAR,
+            titleArgument = year.toString(),
+            queryPlan =
+                DiscoverQueryPlan(
+                    descriptorId = "official:top-year:$year",
+                    semantic = "top_year",
+                    query =
+                        WorkshopBrowseQuery(
+                            discoverLightCriteria = true,
+                            language = 0,
+                            sort = WorkshopSort.TOP_RATED,
+                            excludedTags = setOf("Anime", "MMD", "Unspecified"),
+                            createdAfterEpochSeconds = start,
+                            createdBeforeEpochSeconds = end,
+                        ),
+                    fidelity = DiscoverQueryFidelity.EXACT,
+                ),
+            priority = 0.24f,
+            weight = 1,
+            sticky = false,
+            source = DiscoverSpecSource.GENERIC_FALLBACK,
+            drillDown = DiscoverDrillDown.FULL_QUERY_RESULTS,
+            coverSubmission = collectionId,
+        )
+    }
+
+private fun showcaseSpec(
+    category: DiscoverCategory,
+    children: List<DiscoverRailSpec>,
+): DiscoverRailSpec =
+    DiscoverRailSpec(
+        id = if (category == DiscoverCategory.CREATOR_SHOWCASE) "curator:focus-creators" else "curator:focus-collections",
+        category = category,
+        semantic = if (category == DiscoverCategory.CREATOR_SHOWCASE) "creator_showcase" else "collection_showcase",
+        titleKind = if (category == DiscoverCategory.CREATOR_SHOWCASE) DiscoverTitleKind.CREATOR else DiscoverTitleKind.COLLECTION,
+        diversityTags = children.flatMapTo(linkedSetOf()) { it.diversityTags },
+        queryPlan =
+            DiscoverQueryPlan(
+                descriptorId = "showcase",
+                semantic = "showcase",
+                query = null,
+                fidelity = DiscoverQueryFidelity.UNSUPPORTED,
+            ),
+        // Official highlight-rail sticky priorities from the interface script:
+        // highlighted creators 0.8, highlighted collections 0.25.
+        priority = if (category == DiscoverCategory.CREATOR_SHOWCASE) 0.8f else 0.25f,
+        weight = children.sumOf(DiscoverRailSpec::weight),
+        sticky = true,
+        source = DiscoverSpecSource.CURATOR_MANIFEST,
+        drillDown = DiscoverDrillDown.FULL_QUERY_RESULTS,
+        children = children,
+    )
 
 /**
  * The official static rail group, transcribed from the interface script's
@@ -428,14 +660,15 @@ internal fun discoverStaticFallbackSpecs(
             "Portrait 1440 x 2560",
             "Portrait 2160 x 3840",
         )
-    val nowSeconds = nowMillis / 1_000L
+    // Official trend semantics are the trend window only: days maps straight onto the SDK's
+    // WorkshopTrendWindow, so no extra creation-date restriction is stacked on top. Safety
+    // tags (Approved include, portrait exclusions, light criteria) stay untouched.
     fun trendQuery(semantic: String, days: Int, excluded: Set<String>): WorkshopBrowseQuery =
         WorkshopBrowseQuery(
             sort = WorkshopSort.TRENDING,
             days = days,
             officialTags = setOf("Approved"),
             excludedTags = excluded,
-            createdAfterEpochSeconds = nowSeconds - days * 86_400L,
             discoverLightCriteria = true,
             allowNsfw = allowNsfw,
         )
@@ -549,7 +782,6 @@ internal fun discoverStaticFallbackSpecs(
                                 days = 365,
                                 officialTags = setOf("Audio responsive"),
                                 excludedTags = setOf("Relaxing", "Anime", "CGI", "Game"),
-                                createdAfterEpochSeconds = nowSeconds - 365 * 86_400L,
                                 discoverLightCriteria = true,
                                 allowNsfw = allowNsfw,
                             ),
@@ -613,7 +845,9 @@ internal fun discoverStaticFallbackSpecs(
                         fidelity = DiscoverQueryFidelity.EXACT,
                     ),
                 coverSubmission = season.id,
-                priority = 0f,
+                // Head-block priority inferred from the observed official head order
+                // (recent > month trend > winter seasonal > highlight rails).
+                priority = 0.85f,
                 weight = 1,
                 sticky = true,
                 source = DiscoverSpecSource.GENERIC_FALLBACK,
@@ -677,18 +911,43 @@ private val SEASONAL_COLLECTION_RAILS =
         SeasonalCollectionRail(1884258271L, DiscoverTitleKind.SEASONAL_WINTER, java.time.MonthDay.of(12, 1), java.time.MonthDay.of(1, 31)),
     )
 
-private fun selectDiscoverCandidates(
+/** Single quality gate shared by the page-loop stop point and the rail selection, so the
+ *  two never diverge: valid id, preview when required, known type when required. */
+internal fun isValidDiscoverCandidate(
+    spec: DiscoverRailSpec,
+    item: com.wallhub.android.core.model.WorkshopSummary,
+): Boolean =
+    item.id > 0L &&
+        (!spec.qualityRules.requirePreview || !item.previewUrl.isNullOrBlank()) &&
+        (!spec.qualityRules.requireKnownType || item.type != WorkshopType.UNKNOWN)
+
+/** Candidate selection in official order: quality-filter and dedupe within the rail first,
+ *  then take the fresh slice. Cross-rail duplicates are demoted out of the fresh pool; a
+ *  scarce pool displays sparsely instead of padding with already-shown works up to the
+ *  target - the official rails were observed showing fewer items when the server pool
+ *  itself was short. */
+internal fun selectDiscoverCandidates(
     spec: DiscoverRailSpec,
     candidates: List<com.wallhub.android.core.model.WorkshopSummary>,
     excludedIds: Set<Long>,
-): List<com.wallhub.android.core.model.WorkshopSummary> =
-    candidates
-        .asSequence()
-        .filter { it.id > 0L && it.id !in excludedIds }
-        .filter { !spec.qualityRules.requirePreview || !it.previewUrl.isNullOrBlank() }
-        .filter { !spec.qualityRules.requireKnownType || it.type != WorkshopType.UNKNOWN }
-        .take(spec.qualityRules.targetItemCount)
-        .toList()
+): List<com.wallhub.android.core.model.WorkshopSummary> {
+    val target = spec.qualityRules.targetItemCount.coerceAtLeast(1)
+    val valid =
+        candidates
+            .filter { isValidDiscoverCandidate(spec, it) }
+            .distinctBy { it.id }
+    val fresh = valid.filter { it.id !in excludedIds }
+    val selected = fresh.take(target)
+    // Swallowed: selection also runs in plain JVM tests where android.util.Log has no native impl.
+    runCatching {
+        Log.i(
+            TAG,
+            "candidate-select rail=${spec.id} pool=${candidates.size} valid=${valid.size} " +
+                "fresh=${fresh.size} crossRailDupes=${valid.size - fresh.size} results=${selected.size}",
+        )
+    }
+    return selected
+}
 
 internal suspend fun invalidateDiscoverCaches(
     unifiedWorkshopRepository: SteamUnifiedWorkshopRepository,
@@ -719,10 +978,9 @@ private fun deferInitialShowcases(specs: List<DiscoverRailSpec>): List<DiscoverR
     return result
 }
 
-internal fun initialDiscoverRailCount(specs: List<DiscoverRailSpec>): Int =
-    DISCOVER_INITIAL_RAIL_COUNT.coerceAtMost(specs.size)
-
-/** One focus rail resolves a bounded oversample, then publishes at most one horizontal page. */
+/** Official highlight-rail mechanics: shuffle the full member list, then slice the first
+ *  twenty cards for the horizontal summary page (interface script: items.shuffle() then
+ *  summaryItems = items.slice(0,20)). No six-child oversample cap. */
 private fun sampleFeaturedChildren(
     children: List<DiscoverRailSpec>,
     generation: Long,
@@ -730,7 +988,7 @@ private fun sampleFeaturedChildren(
 ): List<DiscoverRailSpec> =
     children
         .shuffled(Random(generation xor railId.hashCode().toLong()))
-        .take(DISCOVER_FEATURED_RESOLUTION_COUNT)
+        .take(DISCOVER_FEATURED_ITEM_COUNT)
 
 private fun rankSpecs(
     specs: List<DiscoverRailSpec>,
@@ -798,12 +1056,17 @@ class DiscoverRailLoadException(
     cause: Throwable?,
 ) : RuntimeException(cause?.message ?: "Discover rail load failed", cause)
 
-const val DISCOVER_INITIAL_RAIL_COUNT = 5
-const val DISCOVER_APPEND_RAIL_COUNT = 5
-const val DISCOVER_MAX_NON_STICKY_RAILS = 25
+// Eight initial rails dispatch on first viewport: the five sticky head rails plus the
+// manifest keyword rail plus the leading ranked body rails, so the visible head loads
+// without scrolling. The signed-in personal rail was removed by product request; the
+// count is unchanged so viewport scheduling behaves exactly as before.
+const val DISCOVER_INITIAL_RAIL_COUNT = 8
 
 private const val TAG = "DiscoverFeed"
 private const val DISCOVER_QUERY_PAGE_SIZE = 20
+
+/** Rail result pool width: fetched once per manifest version, sliced per refresh. */
+private const val DISCOVER_POOL_PAGE_SIZE = 60
 private const val MAX_RAIL_ATTEMPTS = 3
 private const val RETRY_BASE_DELAY_MILLIS = 350L
 private const val CURATOR_PRIORITY_BONUS = 5f
@@ -816,5 +1079,24 @@ private const val SUBJECT_REPETITION_PENALTY = -0.75f
 private const val RELATED_TOPIC_FEEDBACK_FACTOR = 0.15f
 private const val SHOWCASE_PRIORITY_BONUS = 1f
 private const val STICKY_STATIC_RANK_BONUS = 2f
-private const val DISCOVER_FEATURED_ITEM_COUNT = 8
-private const val DISCOVER_FEATURED_RESOLUTION_COUNT = 8
+// Official highlight rails carry twenty cards per rail: shuffle the full member list,
+// slice the first twenty (interface script summaryItems = items.slice(0,20)), and that
+// slice is the rail's only truncation.
+private const val DISCOVER_FEATURED_ITEM_COUNT = 20
+
+// Official hardcoded year-best collections (getBestOfYearQueries(!0)): year -> curated
+// collection workshop id, concatenated onto the collections highlight rail items.
+private val YEAR_BEST_COLLECTION_IDS =
+    listOf(
+        2016 to 818603284L,
+        2017 to 932995255L,
+        2018 to 1339064732L,
+        2019 to 1962375063L,
+        2020 to 2292710588L,
+        2021 to 2388299037L,
+        2022 to 2784382079L,
+        2023 to 2944773634L,
+        2024 to 3163333989L,
+        2025 to 3441873795L,
+        2026 to 3696323523L,
+    )

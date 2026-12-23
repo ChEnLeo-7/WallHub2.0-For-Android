@@ -6,6 +6,7 @@ enum class AppLanguage {
     SYSTEM,
     SIMPLIFIED_CHINESE,
     ENGLISH,
+    JAPANESE,
 }
 
 enum class ThemePreference {
@@ -144,6 +145,8 @@ data class SteamSessionState(
     val hasStoredSession: Boolean = false,
     /** True only while the sole account CM generation is authenticated and published as usable. */
     val isConnected: Boolean = false,
+    /** Authorization generation of the authenticated CM session; changes when authorization is re-established. */
+    val authorizationGeneration: Long? = null,
     val updatedAt: Long = System.currentTimeMillis(),
 )
 
@@ -319,6 +322,13 @@ fun isSupportedDownloadProxyUrl(raw: String): Boolean {
         uri.fragment == null &&
         supportedPath
 }
+
+/**
+ * 消费端唯一代理门控：意图开启且地址格式有效才返回可路由地址，否则 null 走直连。
+ * 意图语义下 downloadProxyEnabled 可为 true 而地址暂时无效，门控保证无效地址绝不进入请求链路。
+ */
+fun effectiveDownloadProxyUrl(enabled: Boolean, raw: String): String? =
+    raw.trim().takeIf { enabled && isSupportedDownloadProxyUrl(it) }
 
 data class AppError(
     val title: String,

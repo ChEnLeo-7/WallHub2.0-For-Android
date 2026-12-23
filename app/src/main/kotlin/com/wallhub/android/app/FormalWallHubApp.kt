@@ -18,6 +18,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -196,7 +197,8 @@ fun FormalWallHubApp(
         }
         var homeScrollRequest by rememberSaveable { mutableIntStateOf(0) }
         var homeResetRequest by rememberSaveable { mutableIntStateOf(0) }
-        var discoverRefreshRequest by rememberSaveable { mutableIntStateOf(0) }
+        var discoverInteractionRequest by rememberSaveable { mutableIntStateOf(0) }
+        var discoverScrollTopRequest by rememberSaveable { mutableIntStateOf(0) }
         var homeContextMenuActive by remember { mutableStateOf(false) }
         var fullscreenPlayback by remember { mutableStateOf(false) }
         var homeBottomNavigationCollapsed by remember { mutableStateOf(false) }
@@ -227,9 +229,9 @@ fun FormalWallHubApp(
         val navigateTo: (TopLevelDestination) -> Unit = { destination ->
             val actualCurrentDestination =
                 navController.currentDestination?.topLevelDestinationOrNull(includeDownloads = downloadsAreTopLevel)
-            discoverRefreshRequest =
+            discoverInteractionRequest =
                 nextDiscoverRefreshRequest(
-                    currentRequest = discoverRefreshRequest,
+                    currentRequest = discoverInteractionRequest,
                     currentDestination = actualCurrentDestination,
                     selectedDestination = destination,
                 )
@@ -259,6 +261,8 @@ fun FormalWallHubApp(
                         .statusBarsPadding()
                         .consumeWindowInsets(WindowInsets.statusBars),
             ) {
+                // 横幅隐藏时整列内衬照常生效，顶部留白恒为单层状态栏高度；
+                // 内衬不再下沉到内容区，避免竖屏与横屏叠加出双层顶部空白。
                 SteamSessionRestoreBanner(
                     session = steamSession,
                     onRetry = onRetrySteamRestore,
@@ -266,9 +270,24 @@ fun FormalWallHubApp(
                         navController.navigate(SteamLoginDestination) { launchSingleTop = true }
                     },
                 )
-                Box(modifier = Modifier.weight(1f)) {
+                BoxWithConstraints(modifier = Modifier.weight(1f)) {
+                    // 横屏手机窄高窗口按可用宽高改走侧边栏分支；竖屏与全屏播放维持原分类。
+                    val shellNavigationLayout =
+                        wallHubShellNavigationLayout(
+                            widthClass = adaptiveLayout.width,
+                            widthDp = maxWidth,
+                            heightDp = maxHeight,
+                            fullscreenPlayback = fullscreenPlayback,
+                        )
+                    // 方向感知状态栏策略：横屏隐藏状态栏（保留手势/导航栏），竖屏恢复显示；
+                    // 全屏播放期间让位给既有沉浸逻辑。隐藏后顶部内衬自动归零无空带。
+                    WallHubLandscapeStatusBarEffect(
+                        widthDp = maxWidth,
+                        heightDp = maxHeight,
+                        fullscreenPlayback = fullscreenPlayback,
+                    )
                     WallHubAdaptiveNavigationLayout(
-                        windowLayout = adaptiveLayout.width,
+                        windowLayout = shellNavigationLayout,
                         isTopLevelDestination = isTopLevelDestination,
                         currentTopLevelDestination = currentTopLevelDestination,
                         homeContextMenuActive = homeContextMenuActive,
@@ -293,7 +312,9 @@ fun FormalWallHubApp(
                             if (!popped) navController.navigateToTopLevelDestination(TopLevelDestination.HOME)
                             homeResetRequest += 1
                         },
-                        discoverRefreshRequest = discoverRefreshRequest,
+                        discoverInteractionRequest = discoverInteractionRequest,
+                        discoverScrollTopRequest = discoverScrollTopRequest,
+                        onDiscoverScrollTopRequested = { discoverScrollTopRequest += 1 },
                         fullscreenPlayback = fullscreenPlayback,
                         onFullscreenPlaybackChanged = { fullscreenPlayback = it },
                     )

@@ -32,9 +32,10 @@ interface DiscoverBackupQueryRepository {
  * excluded, and `relevance` is rewritten to `top_rated` the way the backend does.
  *
  * Known backend defects carried into the client: the creator `itemid` filter is ignored
- * (the caller's creator filter applies client-side via the shared page gate) and the
- * trend_month window does not narrow results (trend_year does, so trend sorts ride the
- * year window here).
+ * (the caller's creator filter applies client-side via the shared page gate). The
+ * trend_month window does not narrow results server-side (trend_year does), so trend
+ * sorts ride the year window here and the official month window is restored client-side
+ * by date filtering below.
  */
 @Singleton
 class BackupQueryWorkshopRepository
@@ -87,7 +88,29 @@ class BackupQueryWorkshopRepository
                         response.body.byteStream().use { input ->
                             input.readBytesBounded(MAX_RESPONSE_BYTES).toString(Charsets.UTF_8)
                         }
-                    parsePage(payload, query.page, query.pageSize)
+                    val parsed = parsePage(payload, query.page, query.pageSize)
+                    // The backend only honours the year trend window (measured), so a month-level
+                    // trend query rides it and the official window is restored here. Items without
+                    // a usable date are kept rather than dropped, to avoid false kills; the exact
+                    // semantics of the transport's date field (created vs updated) is unverified.
+                    // T6/T7: the backend only honours the year trend window (measured), so
+                    // month-level trend queries ride it and the official window is restored
+                    // client-side. top_rated rides the measured month-relevance equivalence,
+                    // so it gets the same 31-day client cutoff. Items without a usable date
+                    // are kept rather than dropped; the transport's date field semantics
+                    // (created vs updated) remain unverified.
+                    val cutoffDays =
+                        when {
+                            query.sort == WorkshopSort.TRENDING && query.days in 1..31 -> query.days
+                            query.sort == WorkshopSort.TOP_RATED -> 31
+                            else -> null
+                        }
+                    val items =
+                        cutoffDays
+                            ?.let { days -> System.currentTimeMillis() - days * 24L * 3600L * 1000L }
+                            ?.let { cutoffMillis -> parsed.items.filter { it.updatedAt == null || it.updatedAt >= cutoffMillis } }
+                            ?: parsed.items
+                    parsed.copy(items = items)
                 }
             }
 

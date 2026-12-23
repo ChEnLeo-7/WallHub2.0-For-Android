@@ -17,7 +17,12 @@ internal class SteamWorkshopSdkGateway(
 ) {
     private val reads =
         SteamWorkshopReadCoordinator(
-            maxConcurrent = 1,
+            // Block two: the discover head fires several rail reads at once; a serial
+            // lane made every rail wait for the previous one. Native handle safety is
+            // owned by the engine layer, so concurrent reads share the handle pool.
+            // B8-4: eight concurrent workshop reads, matching the official single-session
+            // parallel query shape instead of a four-lane serial-ish queue.
+            maxConcurrent = 8,
             onTiming = { timing ->
                 Log.i(
                     TAG,

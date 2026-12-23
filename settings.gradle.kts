@@ -35,11 +35,20 @@ val sdkRepo =
             rootDir.resolve("../sdk-source"),
             rootDir.resolve("steam-content-sdk"),
         ).firstOrNull { it.resolve(".git").exists() }
+// Provenance preference: a sibling checkout proves the pinned commit and tree state directly.
+// Without one, the committed provenance file proves the pinned commit for clean locks only
+// (the verify script rejects a commit file when the lock records a dirty candidate).
+val commitProvenanceFile = rootDir.resolve("config/steam-content-sdk.commit")
 val provenanceArgs =
     sdkRepo?.let { listOf("--sdk-repo", it.absolutePath) }
-        ?: error(
-            "Steam Content SDK checkout not found; set WALLHUB_STEAM_CONTENT_SDK_REPO",
-        )
+        ?: if (commitProvenanceFile.isFile) {
+            listOf("--sdk-commit-file", commitProvenanceFile.absolutePath)
+        } else {
+            error(
+                "Steam Content SDK checkout not found and no committed provenance file; " +
+                    "set WALLHUB_STEAM_CONTENT_SDK_REPO or commit config/steam-content-sdk.commit",
+            )
+        }
 val verification =
     ProcessBuilder(
         listOf(

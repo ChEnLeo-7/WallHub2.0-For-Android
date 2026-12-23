@@ -34,6 +34,7 @@ import coil.request.ImageRequest
 import coil.size.Precision
 import coil.size.Scale
 import com.wallhub.android.core.model.WorkshopSummary
+import com.wallhub.android.core.network.WallHubCoverNetwork
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -293,6 +294,6 @@ private fun ConnectivityManager?.homeCoverPrefetchBudget(): HomeCoverPrefetchBud
 }
 
 private const val HOME_COVER_PREFETCH_TAG = "WallHubCoverPrefetch"
-internal const val MAX_HOME_COVER_PREFETCH_ITEMS = 100
-internal const val HOME_COVER_PREFETCH_CONCURRENCY = 4
-internal const val HOME_COVER_PREFETCH_DEBOUNCE_MS = 120L
+internal const val MAX_HOME_COVER_PREFETCH_ITEMS = WallHubCoverNetwork.HOME_COVER_PREFETCH_MAX_ITEMS
+internal const val HOME_COVER_PREFETCH_CONCURRENCY = WallHubCoverNetwork.HOME_COVER_PREFETCH_CONCURRENCY
+internal const val HOME_COVER_PREFETCH_DEBOUNCE_MS = WallHubCoverNetwork.HOME_COVER_PREFETCH_DEBOUNCE_MS

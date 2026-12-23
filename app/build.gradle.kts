@@ -164,6 +164,9 @@ android {
     // mocked`: the harness gap, not the code, is what the failures were reporting.
     testOptions {
         unitTests.isReturnDefaultValues = true
+        // Robolectric needs the merged app resources in the unit-test classpath to resolve
+        // string resource ids; without this every getString throws NotFoundException.
+        unitTests.isIncludeAndroidResources = true
     }
 
     if (hasReleaseSigning) {

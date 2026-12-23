@@ -77,6 +77,14 @@ interface SettingsRepository {
 
     suspend fun setDownloadProxyEnabled(enabled: Boolean) = Unit
 
+    suspend fun setDownloadPreferencesAndEnable(
+        maxConcurrentDownloads: Int,
+        chunkDownloadConcurrency: Int,
+        proxyUrl: String,
+        mediaCacheLimitMb: Int,
+        enable: Boolean,
+    ) = Unit
+
     suspend fun setSteamAccessEnabled(enabled: Boolean) = Unit
 
     suspend fun setSteamAccessMode(mode: SteamAccessMode) = Unit

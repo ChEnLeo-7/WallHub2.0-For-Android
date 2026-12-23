@@ -71,7 +71,9 @@ class HttpDiscoverCuratorRepository
 
         override suspend fun loadCachedMetadata(): DiscoverMetadataSnapshot? = refreshMutex.withLock {
             val now = System.currentTimeMillis()
-            cachedSnapshot?.takeIf { it.descriptors.isNotEmpty() }?.let {
+            // The memory snapshot honours the same expiry standard as the persisted branch:
+            // an expired snapshot must not silently bootstrap every manual refresh.
+            cachedSnapshot?.takeIf { it.descriptors.isNotEmpty() && !it.isExpired(now) }?.let {
                 return it.copy(source = DiscoverMetadataSource.MEMORY_CACHE)
             }
             withContext(Dispatchers.IO) {
@@ -80,10 +82,13 @@ class HttpDiscoverCuratorRepository
             }?.also { cachedSnapshot = it }
         }
 
-        override suspend fun loadMetadata(): DiscoverMetadataSnapshot = refreshMutex.withLock {
+        override suspend fun loadMetadata(fresh: Boolean): DiscoverMetadataSnapshot = refreshMutex.withLock {
             val now = System.currentTimeMillis()
             withContext(Dispatchers.IO) { ensurePersistentLoaded() }
-            val previous = persistedManifest
+            // A fresh manual refresh issues the official bare GET: dropping the persisted
+            // validators removes If-None-Match / If-Modified-Since, so a 304 can never freeze
+            // the manifest and the provider's batch rotation reaches the client every time.
+            val previous = persistedManifest.takeIf { !fresh }
             try {
                 when (val result = fetch(previous)) {
                     FetchResult.NotModified -> {

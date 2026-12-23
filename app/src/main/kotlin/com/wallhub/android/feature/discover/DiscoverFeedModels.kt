@@ -1,8 +1,26 @@
 package com.wallhub.android.feature.discover
 
 import com.wallhub.android.core.model.DiscoverRailFeedback
+import com.wallhub.android.core.model.WorkshopAuthorPlaceholder
 import com.wallhub.android.core.model.WorkshopSummary
 import com.wallhub.android.feature.discover.model.DiscoverMetadataSource
+
+/** Unified discover author-name gate: reject existing placeholder markers, bare
+ *  numeric SteamIDs (7656119... and plain digit runs), and "Author <digits>"
+ *  pseudonyms; legitimate persona names - including short numeric nicknames -
+ *  survive. Shared by the async profile patch and the rail cards so both apply
+ *  the same rule. */
+internal fun String.isTrustworthyAuthorDisplayName(): Boolean {
+    val trimmed = trim()
+    if (trimmed.isBlank()) return false
+    if (trimmed.matches(Regex("^7656119\\d{10}$"))) return false
+    if (trimmed.matches(Regex("^\\d{6,}$"))) return false
+    if (trimmed.matches(Regex("(?i)^author\\s*\\d+$"))) return false
+    return true
+}
+
+internal fun WorkshopSummary.hasTrustworthyAuthorName(): Boolean =
+    authorPlaceholder == WorkshopAuthorPlaceholder.NONE && author.isTrustworthyAuthorDisplayName()
 
 enum class DiscoverCategory {
     WALLPAPER,
@@ -81,6 +99,22 @@ data class DiscoverRailSpec(
     val feedbackKey: String
         get() = id
 }
+
+/** Stable-id rail generations may swap the spec object between dispatch and commit.
+ *  A cached-generation result may migrate onto the current row only when the query
+ *  contract is unchanged: same stable id, category, semantic and query params.
+ *  Anything else means the old result would answer a different question. */
+/** Stable-id fold: keeps the first occurrence of each spec id so a duplicated
+ *  curator showcase (fixed id) or repeated manifest entry never yields two rows. */
+internal fun foldDiscoverSpecsByStableId(specs: List<DiscoverRailSpec>): List<DiscoverRailSpec> =
+    specs.distinctBy { it.id }
+
+internal fun DiscoverRailSpec.isQueryCompatibleWith(other: DiscoverRailSpec): Boolean =
+    id == other.id &&
+        category == other.category &&
+        semantic == other.semantic &&
+        queryPlan.query == other.queryPlan.query &&
+        queryPlan.collectionId == other.queryPlan.collectionId
 
 enum class DiscoverRailLoadState {
     QUEUED,

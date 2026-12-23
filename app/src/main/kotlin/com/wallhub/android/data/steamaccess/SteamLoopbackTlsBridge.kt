@@ -146,6 +146,7 @@ internal class SteamLoopbackTlsBridge
                         relay(
                             clientSocket,
                             upstream,
+                            diagContext = "plane=cdn mode=direct host=${SteamTransportDiagnostics.sanitizeHost(host)} port=${request.port}",
                             onUpstreamReadFailure = { error ->
                                 accessManager.recordCdnResponseFailure(host, request.port, upstream.inetAddress, error)
                             },
@@ -171,6 +172,7 @@ internal class SteamLoopbackTlsBridge
                         relay(
                             clientSocket,
                             upstream,
+                            diagContext = "plane=cdn mode=plain host=${SteamTransportDiagnostics.sanitizeHost(host)} port=${request.port}",
                             onUpstreamReadFailure = { error ->
                                 accessManager.recordCdnResponseFailure(host, request.port, upstream.inetAddress, error)
                             },
@@ -221,6 +223,7 @@ internal class SteamLoopbackTlsBridge
                             relay(
                     clientSocket,
                     transparent,
+                    diagContext = "plane=cdn mode=transparent host=${SteamTransportDiagnostics.sanitizeHost(host)} port=${request.port}",
                     onUpstreamReadFailure = { error ->
                         accessManager.recordCdnResponseFailure(host, request.port, transparent.inetAddress, error)
                     },
@@ -239,6 +242,7 @@ internal class SteamLoopbackTlsBridge
                     relay(
                     securedClient,
                     upstream.socket,
+                    diagContext = "plane=cdn mode=authenticated_tls host=${SteamTransportDiagnostics.sanitizeHost(host)} tls_host=${SteamTransportDiagnostics.sanitizeHost(tlsHost)} port=${request.port}",
                     onUpstreamReadFailure = { error ->
                         accessManager.recordCdnResponseFailure(host, request.port, upstream.socket.inetAddress, error)
                     },
@@ -353,6 +357,7 @@ internal class SteamLoopbackTlsBridge
                     relay(
                         securedClient,
                         webUpstream.socket,
+                        diagContext = "plane=web host=${SteamTransportDiagnostics.sanitizeHost(host)} port=${request.port}",
                         onUpstreamBytes = responseStatus::accept,
                         onUpstreamEof = {
                             if (responseStatus.receivedResponse) null else IOException("EOF before HTTP response")
@@ -385,7 +390,11 @@ internal class SteamLoopbackTlsBridge
                     writeResponse(clientSocket, "HTTP/1.1 200 Connection Established\r\n\r\n")
                     clientSocket.soTimeout = 0
                     tunnelEstablished = true
-                    relay(clientSocket, upstream)
+                    relay(
+                        clientSocket,
+                        upstream,
+                        diagContext = "plane=cm mode=direct host=${SteamTransportDiagnostics.sanitizeHost(host)} port=${request.port}",
+                    )
                     return
                 }
                 val plane = if (SteamDomainPolicy.isCmHost(host)) "cm" else "web"
@@ -444,7 +453,14 @@ internal class SteamLoopbackTlsBridge
                     accessManager.recordResponse(route, host, upstream.address, upstream.elapsedMs)
                 }
                 upstream.socket.soTimeout = FIRST_RESPONSE_TIMEOUT_MS
+                Log.i(
+                    LOG_TAG,
+                    "SDK bridge diag phase=tls_handshake_done plane=$plane " +
+                        "host=${SteamTransportDiagnostics.sanitizeHost(host)} port=${request.port} " +
+                        "family=${SteamTransportDiagnostics.familyOf(upstream.address)}",
+                )
                 relay(securedClient, upstream.socket,
+                    diagContext = "plane=$plane host=${SteamTransportDiagnostics.sanitizeHost(host)} port=${request.port}",
                     onUpstreamBytes = responseStatus::accept,
                     onUpstreamEof = {
                         if (responseStatus.receivedResponse) null else IOException("EOF before HTTP response")
@@ -455,6 +471,12 @@ internal class SteamLoopbackTlsBridge
                     },
                 )
             } catch (error: Throwable) {
+                Log.i(
+                    LOG_TAG,
+                    "SDK bridge diag phase=exception_close established=$tunnelEstablished " +
+                        "host=${failureHost?.let(SteamTransportDiagnostics::sanitizeHost) ?: "unknown"} port=$failurePort " +
+                        "class=${error.javaClass.simpleName} detail=${SteamTransportDiagnostics.sanitizeText(error.message)}",
+                )
                 Log.e(LOG_TAG, "Loopback TLS bridge failed", error)
                 val routeIsCurrent =
                     selectedRoute?.let(accessManager::isRouteCurrent) != false &&
@@ -531,26 +553,51 @@ internal class SteamLoopbackTlsBridge
         private fun relay(
             client: Socket,
             upstream: Socket,
+            diagContext: String = "",
             onUpstreamBytes: (ByteArray, Int) -> Unit = { _, _ -> },
             onUpstreamReadFailure: (IOException) -> Unit = {},
             onUpstreamEof: () -> IOException? = { null },
         ) {
             val clientEnded = java.util.concurrent.atomic.AtomicBoolean(false)
+            val clientReadEof = java.util.concurrent.atomic.AtomicBoolean(false)
+            val upstreamReadEof = java.util.concurrent.atomic.AtomicBoolean(false)
             val completion = ExecutorCompletionService<IOException?>(ioExecutor)
             val clientToUpstream = completion.submit(Callable<IOException?> {
                 // Client EOF, cancellation and either write failure are not upstream route evidence.
                 try {
-                    forwardSteamBytes(client.getInputStream(), upstream.getOutputStream())
+                    forwardSteamBytes(client.getInputStream(), upstream.getOutputStream(),
+                        onEof = { clientReadEof.set(true); null })
                 } finally { clientEnded.set(true) }
                 null
             })
             val upstreamToClient = completion.submit(Callable<IOException?> {
-                forwardSteamBytes(upstream.getInputStream(), client.getOutputStream(), onUpstreamBytes, onUpstreamEof)
+                forwardSteamBytes(upstream.getInputStream(), client.getOutputStream(), onUpstreamBytes) {
+                    upstreamReadEof.set(true)
+                    onUpstreamEof()
+                }
             })
             try {
                 // Only the first terminating direction can report failure. Closing the other socket
                 // below must never manufacture a route penalty for normal EOF or user cancellation.
-                completion.take().get()?.takeUnless { clientEnded.get() }?.let(onUpstreamReadFailure)
+                val terminated = completion.take()
+                val cause = terminated.get()
+                runCatching {
+                    val direction = if (terminated === clientToUpstream) "client-to-upstream" else "upstream-to-client"
+                    val termination =
+                        SteamTransportDiagnostics.classifyRelayTermination(
+                            firstDirection = direction,
+                            cause = cause,
+                            clientReadEof = clientReadEof.get(),
+                            upstreamReadEof = upstreamReadEof.get(),
+                        )
+                    val family = SteamTransportDiagnostics.familyOf(upstream.inetAddress)
+                    Log.i(
+                        LOG_TAG,
+                        "SDK bridge diag phase=relay_terminated direction=$direction $termination " +
+                            "family=$family ${diagContext.trim()}".trim(),
+                    )
+                }
+                cause?.takeUnless { clientEnded.get() }?.let(onUpstreamReadFailure)
             } finally {
                 client.closeQuietly()
                 upstream.closeQuietly()

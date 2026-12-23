@@ -4,8 +4,12 @@ interface DiscoverCuratorRepository {
     /** Returns the most recent validated memory or disk snapshot without accessing the network. */
     suspend fun loadCachedMetadata(): DiscoverMetadataSnapshot? = null
 
-    /** Conditionally revalidates the curator provider and falls back to the last-known-good snapshot. */
-    suspend fun loadMetadata(): DiscoverMetadataSnapshot
+    /**
+     * Revalidates the curator provider and falls back to the last-known-good snapshot.
+     * `fresh` performs the official bare GET: no ETag / If-Modified-Since validators, so the
+     * provider's per-request batch rotation is never truncated by a 304.
+     */
+    suspend fun loadMetadata(fresh: Boolean = false): DiscoverMetadataSnapshot
 }
 
 enum class DiscoverCuratorCategory {

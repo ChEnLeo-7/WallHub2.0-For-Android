@@ -7,7 +7,9 @@ import androidx.annotation.StringRes
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.wallhub.android.core.designsystem.WallHubSpacing
 import com.wallhub.android.core.designsystem.WallHubWindowLayout
+import com.wallhub.android.core.designsystem.wallHubOverlayBottomClearance
 import com.wallhub.android.core.model.AuthorFavoritesStatus
 import com.wallhub.android.core.model.AuthorFollowersStatus
 import com.wallhub.android.core.model.HomeCardAction
@@ -86,6 +88,57 @@ internal fun effectiveHomeGridColumns(
             requested
         }
     return minOf(preferred, possible)
+}
+
+/**
+ * Whether the infinite-scroll list should auto-load the next page when the last visible item reaches
+ * the threshold. PAGED mode never auto-loads: its footer pagination is the only page trigger, so
+ * reaching the bottom with three or more columns cannot fire extra page loads.
+ */
+internal fun homeShouldAutoLoadMore(
+    paginationMode: HomePaginationMode,
+    isInitialLoading: Boolean,
+    isLoadingMore: Boolean,
+    hasNextPage: Boolean,
+    lastVisibleItemIndex: Int,
+    lastIndex: Int,
+    threshold: Int,
+): Boolean {
+    if (
+        paginationMode != HomePaginationMode.INFINITE_SCROLL ||
+        isInitialLoading ||
+        isLoadingMore ||
+        !hasNextPage
+    ) {
+        return false
+    }
+    return lastVisibleItemIndex >= (lastIndex - threshold).coerceAtLeast(0)
+}
+
+/**
+ * Bottom content padding reserved for the home grid footer (pagination bar / load-more spinner).
+ *
+ * The live overlay clearance collapses to zero while the floating bottom bar auto-hides on scroll
+ * down; using it alone made the footer pagination bounce vertically with every hide/show transition
+ * and collide with the floating search button. Taking the larger of the live clearance and the
+ * always-visible clearance keeps the footer position stable across scroll directions and column
+ * counts, and the search-FAB clearance keeps the bar clear of the button.
+ */
+internal fun homeGridBottomContentPadding(
+    navInset: Dp,
+    liveNavClearance: Dp,
+    floatingSearchFab: Boolean,
+    fabSize: Dp,
+): Dp {
+    val stableNavClearance = wallHubOverlayBottomClearance(navInset, true)
+    val navigationClearance = maxOf(liveNavClearance, stableNavClearance) + WallHubSpacing.xs
+    val searchClearance =
+        if (floatingSearchFab) {
+            navigationClearance + fabSize + WallHubSpacing.xs
+        } else {
+            WallHubSpacing.xs
+        }
+    return maxOf(navigationClearance, searchClearance)
 }
 
 internal val DEFAULT_HOME_GENRE_SELECTION = WorkshopFilterCatalog.genres.toSet()

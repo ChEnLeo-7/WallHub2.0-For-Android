@@ -16,8 +16,14 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -33,6 +39,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -50,9 +57,7 @@ import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -69,6 +74,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -83,16 +91,19 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
-import coil.compose.AsyncImage
+
 import com.wallhub.android.NAVIGATION_EASING
 import com.wallhub.android.DISCOVER_GROUP_SEPARATOR
 import com.wallhub.android.core.designsystem.wallHubStyle
 import com.wallhub.android.DISCOVER_VALUE_SEPARATOR
 import com.wallhub.android.DiscoverResultsDestination
 import com.wallhub.android.R
+import com.wallhub.android.core.designsystem.WallHubColorTokens
+import com.wallhub.android.core.designsystem.WallHubCoverImage
 import com.wallhub.android.core.designsystem.WallHubPageScaffold
 import com.wallhub.android.core.designsystem.WallHubEmptyState
 import com.wallhub.android.core.designsystem.LocalWallHubOverlayBottomClearance
+import com.wallhub.android.core.designsystem.WallHubActionSheetState
 import com.wallhub.android.core.designsystem.WallHubActionSheetTrigger
 import com.wallhub.android.feature.quickaction.WorkshopQuickSheet
 import com.wallhub.android.feature.quickaction.rememberQuickSheetCopyFeedback
@@ -101,7 +112,7 @@ import com.wallhub.android.core.designsystem.WallHubModalBottomSheet
 import com.wallhub.android.core.designsystem.WallHubSpacing
 import com.wallhub.android.core.designsystem.rememberWallHubActionSheetState
 import com.wallhub.android.core.format.formatCompactCount
-import com.wallhub.android.core.designsystem.localizedAuthor
+
 import com.wallhub.android.core.designsystem.localizedTitle
 import com.wallhub.android.core.designsystem.requiresLegacyPublicDownloadPermission
 import com.wallhub.android.core.model.WorkshopBrowseQuery
@@ -125,6 +136,8 @@ import com.wallhub.android.feature.home.HomeFilterDrawer
 import com.wallhub.android.feature.home.HomeFilterSelection
 import com.wallhub.android.feature.home.HomeUiState
 import com.wallhub.android.feature.home.HomeViewMode
+import com.wallhub.android.feature.home.HomeViewModeToggle
+import com.wallhub.android.feature.home.homeWorkshopCoverRequest
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -140,8 +153,13 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -154,8 +172,7 @@ import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.GridView
-import androidx.compose.material.icons.outlined.ViewAgenda
+import androidx.compose.material.icons.outlined.ImageNotSupported
 
 private enum class DiscoverResultsPresentation {
     SignInRequired,
@@ -179,6 +196,8 @@ data class DiscoverResultsState(
     val error: String? = null,
     val requiresSteamLogin: Boolean = false,
     val isRestoringSteamSession: Boolean = false,
+    // 作者社区档案页判定为私密壳页：空态展示明确私密提示而非通用空文案。
+    val privateAuthor: Boolean = false,
 )
 
 internal fun DiscoverResultsState.withMatureContentPolicy(enabled: Boolean): DiscoverResultsState =
@@ -224,6 +243,7 @@ class DiscoverResultsViewModel
         private val mutableState = MutableStateFlow(DiscoverResultsState())
         val state: StateFlow<DiscoverResultsState> = mutableState.asStateFlow()
         private var loadJob: Job? = null
+        private var fullLoadJob: Job? = null
         private var requestGeneration = 0L
         private val effectChannel = Channel<DiscoverResultsEffect>(Channel.BUFFERED)
         val effects: Flow<DiscoverResultsEffect> = effectChannel.receiveAsFlow()
@@ -253,6 +273,7 @@ class DiscoverResultsViewModel
                         if (!changed) return@collect
                         requestGeneration += 1L
                         loadJob?.cancel()
+                        fullLoadJob?.cancel()
                         mutableState.value = current.withMatureContentPolicy(matureContentEnabled)
                         loadNextPage()
                     }
@@ -275,10 +296,12 @@ class DiscoverResultsViewModel
                     when (val access = friendDiscoverAccess(mutableState.value.filterSelection.sort, session)) {
                         FriendDiscoverAccess.LOGIN_REQUIRED -> {
                             loadJob?.cancel()
+                            fullLoadJob?.cancel()
                             mutableState.value = mutableState.value.withFriendAccess(access)
                         }
                         FriendDiscoverAccess.RESTORE_ACCOUNT -> {
                             loadJob?.cancel()
+                            fullLoadJob?.cancel()
                             mutableState.value = mutableState.value.withFriendAccess(access)
                             if (!restoreRequested) {
                                 restoreRequested = true
@@ -287,6 +310,7 @@ class DiscoverResultsViewModel
                         }
                         FriendDiscoverAccess.ACCOUNT_READY -> {
                             restoreRequested = false
+                            fullLoadJob?.cancel()
                             val shouldLoad =
                                 mutableState.value.requiresSteamLogin ||
                                     mutableState.value.isRestoringSteamSession ||
@@ -303,9 +327,10 @@ class DiscoverResultsViewModel
         fun retry() {
             val current = mutableState.value
             if (!current.initialized) return
-            if (current.items.isEmpty()) {
-                mutableState.value = current.copy(page = 0, hasMore = true, isLoading = false, error = null)
+            if (current.items.isEmpty() || current.error != null) {
+                mutableState.value = retryResetState(current)
             }
+            fullLoadJob?.cancel()
             loadNextPage()
         }
 
@@ -327,6 +352,7 @@ class DiscoverResultsViewModel
             if (current.filterSelection == effective && current.exactPhrase == exactPhrase) return
             requestGeneration++
             loadJob?.cancel()
+            fullLoadJob?.cancel()
             mutableState.value =
                 current.copy(
                     items = emptyList(),
@@ -347,12 +373,17 @@ class DiscoverResultsViewModel
             viewModelScope.launch { settingsRepository.setDiscoverResultsColumns(normalized) }
         }
 
-        fun loadNextPage() {
+        fun loadNextPage(internalContinuation: Boolean = false) {
             val current = mutableState.value
-            if (
-                !current.initialized || current.isLoading || !current.hasMore ||
-                current.requiresSteamLogin || current.isRestoringSteamSession
-            ) return
+            if (!current.initialized || current.requiresSteamLogin || current.isRestoringSteamSession) return
+            // 全量加载目标：UI 滚动触发与内部续页分离。余页并发拉取期间 isLoading 为真，
+            // UI nearEnd 调用直接返回避免与余页并发重复请求；内部链式续页不受 isLoading 守卫阻断。
+            if (destination.fullLoad) {
+                if (!internalContinuation && current.isLoading) return
+                if (!current.hasMore) return
+            } else if (current.isLoading || !current.hasMore) {
+                return
+            }
             val nextPage = current.page + 1
             val request = DiscoverResultsRequest(requestGeneration, destination)
             loadJob =
@@ -360,43 +391,124 @@ class DiscoverResultsViewModel
                     if (!request.isCurrent(requestGeneration, destination)) return@launch
                     mutableState.value = current.copy(isLoading = true, error = null)
                     try {
-                        val browseQuery =
-                            destination.toWorkshopQuery(
-                                page = nextPage,
-                                matureContentEnabled = current.matureContentEnabled,
-                                filterSelection = current.filterSelection,
-                                exactPhraseOverride = current.exactPhrase,
-                            )
-                        val result =
-                            pageSource.page(
-                                recipe = DiscoverPageRecipe(query = browseQuery, collectionId = destination.collectionId),
-                                page = nextPage,
-                                pageSize = RESULTS_PAGE_SIZE,
-                            )
+                        val result = fetchPage(nextPage, requestGeneration)
                         currentCoroutineContext().ensureActive()
                         if (!request.isCurrent(requestGeneration, destination)) return@launch
-                        val filtered =
-                            request.destination
-                                .filterRequiredTagGroups(result.items)
-                                .let { items ->
-                                    if (request.destination.collectionId == null) items else items.filter(browseQuery::matchesSteamWallpaper)
-                                }
-                        currentCoroutineContext().ensureActive()
-                        if (!request.isCurrent(requestGeneration, destination)) return@launch
+                        val filtered = result.items
                         val latest = mutableState.value
+                        // 全量加载目标：首页返回服务端总页数后以有界并发拉取余页一把到齐；
+                        // 总页数未知时回退串行链式翻页。首批到达即显首屏，加载态保持到全部到齐。
+                        val totalPages = result.totalPages
+                        if (destination.fullLoad && nextPage == 1 && totalPages != null && totalPages > 1 && filtered.isNotEmpty()) {
+                            mutableState.value =
+                                latest.copy(
+                                    items = filtered.distinctBy(WorkshopSummary::id),
+                                    isLoading = true,
+                                    page = nextPage,
+                                    hasMore = true,
+                                    error = null,
+                                )
+                            launchFullLoadRemainder(totalPages, requestGeneration)
+                            return@launch
+                        }
+                        // 空页即停止链式翻页：SDK 创作者通道实测返回 items=0 且 hasNext=true，
+                        // 盲链会空转满安全上限页才显示空态。
+                        val fullLoadPending =
+                            filtered.isNotEmpty() &&
+                                shouldAutoChainFullLoad(destination, nextPage, result.hasNextPage, totalPages)
                         mutableState.value =
                             latest.copy(
                                 items = (latest.items + filtered).distinctBy(WorkshopSummary::id),
-                                isLoading = false,
+                                // 仍有待续页时保持加载态；链终止（无下一页/空页/触顶）即结束加载态，
+                                // 此前取反导致最后一页空转后加载指示永不消失。
+                                isLoading = fullLoadPending,
                                 page = nextPage,
-                                hasMore = result.hasNextPage,
+                                hasMore = result.hasNextPage && fullLoadPending,
+                                privateAuthor = result.privateAuthor || latest.privateAuthor,
                                 error = null,
                             )
+                        if (fullLoadPending) loadNextPage(internalContinuation = true)
                     } catch (error: CancellationException) {
                         throw error
                     } catch (error: Throwable) {
                         currentCoroutineContext().ensureActive()
                         if (!request.isCurrent(requestGeneration, destination)) return@launch
+                        // 页失败进入稳定错误态：hasMore 收敛为 false 阻断 near-end 自动重发同一页，
+                        // 仅用户点击重试时重置并发起单次新请求；已显示的部分作品保留。
+                        mutableState.value =
+                            stableFailureState(mutableState.value, error.message ?: "discover_results_failed")
+                    }
+                }
+        }
+
+        private data class FullLoadPage(
+            val items: List<WorkshopSummary>,
+            val hasNextPage: Boolean,
+            val totalPages: Int?,
+            val privateAuthor: Boolean = false,
+        )
+
+        private suspend fun fetchPage(page: Int, generation: Long): FullLoadPage {
+            val browseQuery =
+                destination.toWorkshopQuery(
+                    page = page,
+                    matureContentEnabled = mutableState.value.matureContentEnabled,
+                    filterSelection = mutableState.value.filterSelection,
+                    exactPhraseOverride = mutableState.value.exactPhrase,
+                )
+            val result =
+                pageSource.page(
+                    recipe = DiscoverPageRecipe(query = browseQuery, collectionId = destination.collectionId),
+                    page = page,
+                    pageSize = if (destination.fullLoad) FULL_LOAD_PAGE_SIZE else RESULTS_PAGE_SIZE,
+                )
+            val filtered =
+                destination
+                    .filterRequiredTagGroups(result.items)
+                    .let { items ->
+                        if (destination.collectionId == null) items else items.filter(browseQuery::matchesSteamWallpaper)
+                    }
+            return FullLoadPage(filtered, result.hasNextPage, result.totalPages, result.privateAuthor)
+        }
+
+        /** 首页拿到服务端总页数后，以有界并发（与网关上限一致）拉取余页并按页序合并，一把到齐。 */
+        private fun launchFullLoadRemainder(totalPages: Int, generation: Long) {
+            fullLoadJob?.cancel()
+            fullLoadJob =
+                viewModelScope.launch {
+                try {
+                    val lastPage = minOf(totalPages, FULL_LOAD_HARD_CAP)
+                    val pages =
+                        coroutineScope {
+                            val gate = Semaphore(FULL_LOAD_CONCURRENCY)
+                            (2..lastPage).map { page ->
+                                async {
+                                    gate.withPermit {
+                                        if (requestGeneration == generation) fetchPage(page, generation) else null
+                                    }
+                                }
+                            }
+                        }
+                    currentCoroutineContext().ensureActive()
+                    if (requestGeneration != generation) return@launch
+                    val merged =
+                        pages
+                            .awaitAll()
+                            .filterNotNull()
+                            .flatMap { it.items }
+                            .distinctBy(WorkshopSummary::id)
+                    val latest = mutableState.value
+                    mutableState.value =
+                        latest.copy(
+                            items = (latest.items + merged).distinctBy(WorkshopSummary::id),
+                            isLoading = false,
+                            hasMore = false,
+                            error = null,
+                        )
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Throwable) {
+                    if (requestGeneration == generation) {
                         mutableState.value =
                             mutableState.value.copy(
                                 isLoading = false,
@@ -404,6 +516,7 @@ class DiscoverResultsViewModel
                             )
                     }
                 }
+            }
         }
 
         fun download(item: WorkshopSummary) {
@@ -496,7 +609,12 @@ fun DiscoverResultsRoute(
         drawerState = filterDrawerState,
         gesturesEnabled = filterDrawerState.isOpen,
         drawerContent = {
-            ModalDrawerSheet(modifier = Modifier.fillMaxHeight().widthIn(max = 420.dp)) {
+            // Match the home drawer: no top inset so the sheet surface continues behind the
+            // status bar; the drawer header pads itself below the status bar icons.
+            ModalDrawerSheet(
+                modifier = Modifier.fillMaxHeight().widthIn(max = 420.dp),
+                windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Start),
+            ) {
                 HomeFilterDrawer(
                     state = state.asHomeFilterUiState(viewModel.destination),
                     isOpen = filterDrawerState.isOpen,
@@ -578,89 +696,22 @@ fun DiscoverResultsRoute(
                         DiscoverResultsPresentation.Empty ->
                             WallHubEmptyState(
                                 icon = Icons.Outlined.Collections,
-                                title = stringResource(R.string.discover_rail_empty),
+                                title = stringResource(
+                                    if (state.privateAuthor) R.string.discover_author_private
+                                    else R.string.discover_rail_empty,
+                                ),
                                 actionLabel = stringResource(R.string.discover_retry),
                                 onAction = viewModel::retry,
                                 modifier = Modifier.fillMaxSize().padding(padding),
                             )
-                        DiscoverResultsPresentation.Content -> {
-                            LazyVerticalGrid(
-                                columns = GridCells.Fixed(state.resultColumns),
-                                state = gridState,
-                                modifier =
-                                    Modifier
-                                        .fillMaxSize()
-                                        .padding(padding),
-                                contentPadding =
-                                    PaddingValues(
-                                        start = 16.dp,
-                                        top = 12.dp,
-                                        end = 16.dp,
-                                        bottom = LocalWallHubOverlayBottomClearance.current + 16.dp,
-                                    ),
-                                horizontalArrangement = Arrangement.spacedBy(DISCOVER_RESULTS_GRID_SPACING),
-                                verticalArrangement = Arrangement.spacedBy(DISCOVER_RESULTS_GRID_SPACING),
-                            ) {
-                                itemsIndexed(state.items, key = { _, item -> item.id }) { _, item ->
-                                    val itemTitle = item.localizedTitle()
-                                    val itemAuthor = item.localizedAuthor()
-                                    WallHubActionSheetTrigger(
-                                        state = contextMenuState,
-                                        item = item,
-                                        onClick = { currentOpenDetail(item.id) },
-                                        clickLabel = stringResource(R.string.home_view_details),
-                                        longClickLabel = stringResource(R.string.home_open_actions_menu),
-                                        modifier =
-                                            Modifier
-                                                .fillMaxWidth()
-                                                .animateItem(
-                                                    placementSpec =
-                                                        spring(
-                                                            dampingRatio = Spring.DampingRatioNoBouncy,
-                                                            stiffness = Spring.StiffnessMediumLow,
-                                                        ),
-                                                ),
-                                    ) {
-                                        val cardStyle = wallHubStyle()
-                                        Card(
-                                            colors = CardDefaults.cardColors(containerColor = cardStyle.surfaces.browseCard),
-                                            elevation = CardDefaults.cardElevation(defaultElevation = cardStyle.elevations.card),
-                                            shape = cardStyle.shapes.card,
-                                            modifier = Modifier.fillMaxWidth(),
-                                        ) {
-                                            AsyncImage(
-                                                model = item.previewUrl,
-                                                contentDescription = itemTitle,
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
-                                            )
-                                            Text(
-                                                itemTitle,
-                                                style = MaterialTheme.typography.titleSmall,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp),
-                                            )
-                                            Text(
-                                                itemAuthor,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 10.dp),
-                                            )
-                                        }
-                                    }
-                                }
-                                if (state.isLoading) {
-                                    item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
-                                        Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-                                            CircularProgressIndicator()
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                        DiscoverResultsPresentation.Content ->
+                            DiscoverResultsGridContent(
+                                state = state,
+                                gridState = gridState,
+                                contextMenuState = contextMenuState,
+                                onOpenDetail = currentOpenDetail,
+                                modifier = Modifier.padding(padding),
+                            )
                     }
                 }
             }
@@ -685,34 +736,147 @@ fun DiscoverResultsRoute(
 }
 
 @Composable
+internal fun DiscoverResultsGridContent(
+    state: DiscoverResultsState,
+    gridState: LazyGridState,
+    contextMenuState: WallHubActionSheetState<WorkshopSummary>,
+    onOpenDetail: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val large = state.resultColumns == DISCOVER_RESULTS_LARGE_COLUMNS
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val gridColumns = state.resultColumns.coerceAtLeast(1)
+        val columnWidth =
+            (
+                maxWidth -
+                    32.dp -
+                    DISCOVER_RESULTS_GRID_SPACING * (gridColumns - 1)
+            ).coerceAtLeast(1.dp) / gridColumns
+        val coverRequestSizePx = with(LocalDensity.current) { columnWidth.roundToPx() }
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(state.resultColumns),
+            state = gridState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding =
+                PaddingValues(
+                    start = 16.dp,
+                    top = 12.dp,
+                    end = 16.dp,
+                    bottom = LocalWallHubOverlayBottomClearance.current + 16.dp,
+                ),
+            horizontalArrangement = Arrangement.spacedBy(DISCOVER_RESULTS_GRID_SPACING),
+            verticalArrangement = Arrangement.spacedBy(DISCOVER_RESULTS_GRID_SPACING),
+        ) {
+            itemsIndexed(state.items, key = { _, item -> item.id }) { _, item ->
+                val itemTitle = item.localizedTitle()
+                WallHubActionSheetTrigger(
+                    state = contextMenuState,
+                    item = item,
+                    onClick = { onOpenDetail(item.id) },
+                    clickLabel = stringResource(R.string.home_view_details),
+                    longClickLabel = stringResource(R.string.home_open_actions_menu),
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .animateItem(
+                                placementSpec =
+                                    spring(
+                                        dampingRatio = Spring.DampingRatioNoBouncy,
+                                        stiffness = Spring.StiffnessMediumLow,
+                                    ),
+                            ),
+                ) {
+                    val cardStyle = wallHubStyle()
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = cardStyle.surfaces.browseCard),
+                        elevation = CardDefaults.cardElevation(defaultElevation = cardStyle.elevations.card),
+                        shape = cardStyle.shapes.card,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(if (large) 16f / 9f else 1f),
+                        ) {
+                            val previewUrl = item.previewUrl
+                            if (previewUrl != null) {
+                                WallHubCoverImage(
+                                    model = homeWorkshopCoverRequest(context, previewUrl, coverRequestSizePx),
+                                    contentDescription = itemTitle,
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentScale = ContentScale.Crop,
+                                )
+                            } else {
+                                Box(
+                                    Modifier
+                                        .fillMaxSize()
+                                        .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.ImageNotSupported,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .align(Alignment.BottomCenter)
+                                    .height(if (large) 88.dp else 64.dp)
+                                    .background(
+                                        Brush.verticalGradient(
+                                            listOf(Color.Transparent, WallHubColorTokens.mediaOverlayScrim),
+                                        ),
+                                    ),
+                            )
+                            Text(
+                                itemTitle,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = WallHubColorTokens.mediaOverlayContent,
+                                maxLines = if (large) 2 else 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier =
+                                    Modifier
+                                        .align(Alignment.BottomStart)
+                                        .padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
+                            )
+                        }
+                    }
+                }
+            }
+            if (state.isLoading) {
+                item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                    Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator()
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun DiscoverResultsViewModeToggle(
     columns: Int,
     onColumnsChanged: (Int) -> Unit,
 ) {
-    SingleChoiceSegmentedButtonRow {
-        SegmentedButton(
-            selected = columns == DISCOVER_RESULTS_LARGE_COLUMNS,
-            onClick = { onColumnsChanged(DISCOVER_RESULTS_LARGE_COLUMNS) },
-            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-            icon = {
-                Icon(
-                    imageVector = Icons.Outlined.ViewAgenda,
-                    contentDescription = stringResource(R.string.discover_results_large_view),
-                )
-            },
-        ) {}
-        SegmentedButton(
-            selected = columns == DISCOVER_RESULTS_GRID_COLUMNS,
-            onClick = { onColumnsChanged(DISCOVER_RESULTS_GRID_COLUMNS) },
-            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-            icon = {
-                Icon(
-                    imageVector = Icons.Outlined.GridView,
-                    contentDescription = stringResource(R.string.discover_results_grid_view),
-                )
-            },
-        ) {}
-    }
+    HomeViewModeToggle(
+        selected = discoverResultsViewModeForColumns(columns),
+        onViewModeSelected = { mode ->
+            onColumnsChanged(
+                if (mode == HomeViewMode.LIST) {
+                    DISCOVER_RESULTS_LARGE_COLUMNS
+                } else {
+                    DISCOVER_RESULTS_GRID_COLUMNS
+                },
+            )
+        },
+        gridContentDescription = stringResource(R.string.discover_results_grid_view),
+        listContentDescription = stringResource(R.string.discover_results_large_view),
+    )
 }
 
 @Composable
@@ -754,29 +918,67 @@ internal fun DiscoverResultsDestination.toWorkshopQuery(
     val usePcFriendActivitySemantics = usesPcFriendActivitySemantics()
     val resolvedMatureContent = matureContentEnabled ?: allowNsfw
     val filters = filterSelection ?: initialFilterSelection(resolvedMatureContent)
+    // 官方创作者结果页轻量准则：仅 creatorId + 轨道语义排序 + 描述符包含标签叠加
+    // Wallpaper/Everyone，排除仅描述符排除标签；剥离类型/分级/流派/分辨率/天数/关键词/
+    // 标签组/精确短语等额外过滤。好友收藏目标仅 Wallpaper+Everyone 必需标签与
+    // friends_favorites 排序，剥离全部额外过滤。
+    val creatorLight = titleKind == DiscoverTitleKind.CREATOR.name
+    val friendsFavorites = titleKind == DiscoverTitleKind.FRIEND_FAVORITES.name
+    val baseTags = tags.splitValues().toSet()
+    val resolvedTags =
+        when {
+            friendsFavorites -> setOf("Wallpaper", "Everyone")
+            creatorLight -> baseTags + setOf("Wallpaper", "Everyone")
+            else -> baseTags
+        }
+    val resolvedExcludedTags = if (friendsFavorites) emptySet() else excludedTags.splitValues().toSet()
+    val resolvedSortFinal = if (friendsFavorites) WorkshopSort.FRIENDS_FAVORITES else if (creatorLight) resolvedSort else if (usePcFriendActivitySemantics) resolvedSort else filters.sort
     return WorkshopBrowseQuery(
         page = page,
-        pageSize = RESULTS_PAGE_SIZE,
-        searchText = searchText,
+        pageSize = if (fullLoad) FULL_LOAD_PAGE_SIZE else RESULTS_PAGE_SIZE,
+        searchText = if (creatorLight || friendsFavorites) "" else searchText,
         creatorId = creatorId,
-        types = filters.types,
-        tags = tags.splitValues().toSet(),
-        excludedTags = excludedTags.splitValues().toSet(),
-        genres = filters.genres,
-        officialTags = filters.officialTags,
-        excludedOfficialTags = filters.excludedOfficialTags,
-        resolutions = filters.resolutions,
-        requiredTagGroups = requiredTagGroups.splitGroups(),
-        ratings = filters.ratings,
-        days = if (usePcFriendActivitySemantics) days else filters.days,
-        exactPhrase = exactPhraseOverride ?: exactPhrase,
-        sort = if (usePcFriendActivitySemantics) resolvedSort else filters.sort,
+        types = if (creatorLight || friendsFavorites) emptySet() else filters.types,
+        tags = resolvedTags,
+        excludedTags = resolvedExcludedTags,
+        genres = if (creatorLight || friendsFavorites) emptySet() else filters.genres,
+        officialTags = if (creatorLight || friendsFavorites) emptySet() else filters.officialTags,
+        excludedOfficialTags = if (creatorLight || friendsFavorites) emptySet() else filters.excludedOfficialTags,
+        resolutions = if (creatorLight || friendsFavorites) emptySet() else filters.resolutions,
+        requiredTagGroups = if (creatorLight || friendsFavorites) emptyList() else requiredTagGroups.splitGroups(),
+        ratings = if (creatorLight || friendsFavorites) emptySet() else filters.ratings,
+        days = if (friendsFavorites) 0 else if (creatorLight || usePcFriendActivitySemantics) days else filters.days,
+        exactPhrase = if (creatorLight || friendsFavorites) false else (exactPhraseOverride ?: exactPhrase),
+        sort = resolvedSortFinal,
         allowNsfw = resolvedMatureContent,
-        mobileCompatibleOnly = mobileCompatibleOnly,
-        createdAfterEpochSeconds = createdAfterEpochSeconds,
-        createdBeforeEpochSeconds = createdBeforeEpochSeconds,
+        mobileCompatibleOnly = if (creatorLight || friendsFavorites) false else mobileCompatibleOnly,
+        createdAfterEpochSeconds = if (creatorLight || friendsFavorites) null else createdAfterEpochSeconds,
+        createdBeforeEpochSeconds = if (creatorLight || friendsFavorites) null else createdBeforeEpochSeconds,
+        // 轻量准则标志驱动 SDK 创作者搜索通道（discoverCreatorSearch），否则回退
+        // workshopAuthorItems 无排序通道，违反轨道排序语义。
+        discoverLightCriteria = creatorLight || friendsFavorites,
     )
 }
+
+/** 全量加载目标自动连续翻页判定：目标为全量加载、仍有下一页且未触达页数上限。 */
+internal fun shouldAutoChainFullLoad(
+    destination: DiscoverResultsDestination,
+    nextPage: Int,
+    hasNextPage: Boolean,
+    totalPages: Int? = null,
+): Boolean =
+    destination.fullLoad &&
+        hasNextPage &&
+        // 服务端报告总页数时按总页数精确停止；未知时回退安全页数上限避免无限拉取。
+        (totalPages?.let { nextPage < it } ?: (nextPage < MAX_FULL_LOAD_PAGES))
+
+/** 页失败稳定错误态：结束加载态、收敛 hasMore 阻断 near-end 自动重发同一页。 */
+internal fun stableFailureState(state: DiscoverResultsState, message: String): DiscoverResultsState =
+    state.copy(isLoading = false, hasMore = false, error = message)
+
+/** 用户手动重试重置态：回到第 1 页、恢复 hasMore 与空闲态，仅触发单次新请求。 */
+internal fun retryResetState(state: DiscoverResultsState): DiscoverResultsState =
+    state.copy(page = 0, hasMore = true, isLoading = false, error = null)
 
 internal enum class FriendDiscoverAccess {
     PUBLIC,
@@ -895,6 +1097,25 @@ private fun String.splitGroups(): List<Set<String>> =
     split(DISCOVER_GROUP_SEPARATOR).map(String::splitValues).filter(List<String>::isNotEmpty).map(List<String>::toSet)
 
 private const val RESULTS_PAGE_SIZE = 20
+
+/** 总页数未知时串行回退的安全页数上限：100 页 × 50 条 = 5000 条封顶。 */
+private const val MAX_FULL_LOAD_PAGES = 100
+
+/** 全量加载页大小取服务端单次上限（SDK/社区通道均为 50），减少翻页次数。 */
+private const val FULL_LOAD_PAGE_SIZE = 50
+
+/** 全量并发余页的安全硬上限：服务端总页数超过此值时截断并在日志暴露，不宣称完整。 */
+private const val FULL_LOAD_HARD_CAP = 200
+
+/** 余页有界并发度，与网关并发上限保持一致。 */
+private const val FULL_LOAD_CONCURRENCY = 8
 private const val DISCOVER_RESULTS_LARGE_COLUMNS = 1
 private const val DISCOVER_RESULTS_GRID_COLUMNS = 2
+
+internal fun discoverResultsViewModeForColumns(columns: Int): HomeViewMode =
+    if (columns == DISCOVER_RESULTS_LARGE_COLUMNS) {
+        HomeViewMode.LIST
+    } else {
+        HomeViewMode.GRID
+    }
 private val DISCOVER_RESULTS_GRID_SPACING = 12.dp

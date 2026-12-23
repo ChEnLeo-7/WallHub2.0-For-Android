@@ -4,6 +4,10 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -300,7 +304,10 @@ fun DiscoverQueryEditorRoute(
         drawerState = filterDrawerState,
         gesturesEnabled = filterDrawerState.isOpen,
         drawerContent = {
-            ModalDrawerSheet(modifier = Modifier.fillMaxHeight().widthIn(max = 420.dp)) {
+            ModalDrawerSheet(
+                modifier = Modifier.fillMaxHeight().widthIn(max = 420.dp),
+                windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Start),
+            ) {
                 HomeFilterDrawer(
                     state =
                         HomeUiState(

@@ -42,6 +42,8 @@ internal data class DiscoverResultsDestination(
     val filtersEnabled: Boolean = false,
     val createdAfterEpochSeconds: Long? = null,
     val createdBeforeEpochSeconds: Long? = null,
+    /** 进入即全量加载：自动连续翻页至无下一页或触达上限，首批到达即显首屏。 */
+    val fullLoad: Boolean = false,
 ) : WallHubDestination
 /** Account-centric surface containing links to the legacy personal sections. */
 @Serializable internal data object ProfileDestination : WallHubDestination
@@ -110,13 +112,20 @@ internal fun DiscoverRailSpec.toResultsDestination(resolvedTitle: String? = null
         ratings = query?.ratings.orEmpty().joinToString(DISCOVER_VALUE_SEPARATOR) { it.name },
         genres = query?.genres.orEmpty().joinToString(DISCOVER_VALUE_SEPARATOR),
         resolutions = query?.resolutions.orEmpty().joinToString(DISCOVER_VALUE_SEPARATOR),
-        sort = query?.sort?.name ?: "TRENDING",
+        // 创作者结果页排序跟随轨道语义（官方焦点创作者轨语义为最近发布），
+        // 不使用策展清单查询自带的默认排序（实测 MOST_VOTES 与轨道语义不符）。
+        sort =
+            when (titleKind) {
+                DiscoverTitleKind.CREATOR -> semanticToWorkshopSortName(semantic) ?: query?.sort?.name ?: "TRENDING"
+                else -> query?.sort?.name ?: "TRENDING"
+            },
         days = query?.days ?: 30,
         exactPhrase = query?.exactPhrase == true,
         allowNsfw = query?.allowNsfw == true,
         mobileCompatibleOnly = query?.mobileCompatibleOnly == true,
         createdAfterEpochSeconds = query?.createdAfterEpochSeconds,
         createdBeforeEpochSeconds = query?.createdBeforeEpochSeconds,
+        fullLoad = titleKind == DiscoverTitleKind.CREATOR,
     )
 }
 
@@ -159,7 +168,20 @@ internal fun friendResultsDestination(favorites: Boolean): DiscoverResultsDestin
         sort = if (favorites) WorkshopSort.FRIENDS_FAVORITES.name else WorkshopSort.FRIENDS_CREATED.name,
         days = 0,
         filtersEnabled = true,
+        fullLoad = favorites,
     )
 
 internal const val DISCOVER_VALUE_SEPARATOR = "|"
 internal const val DISCOVER_GROUP_SEPARATOR = ";"
+
+/** 轨道语义字符串映射到工坊排序枚举名；未知语义返回 null 由调用方回退。 */
+private fun semanticToWorkshopSortName(semantic: String): String? =
+    when (semantic.lowercase()) {
+        "most_recent", "recent", "newest" -> WorkshopSort.MOST_RECENT.name
+        "most_votes", "top_rated", "toprated" -> WorkshopSort.MOST_VOTES.name
+        "most_subscribers", "mostsubscribed" -> WorkshopSort.MOST_SUBSCRIBERS.name
+        "trending", "trend" -> WorkshopSort.TRENDING.name
+        "friends_favorites" -> WorkshopSort.FRIENDS_FAVORITES.name
+        "friends_created" -> WorkshopSort.FRIENDS_CREATED.name
+        else -> null
+    }

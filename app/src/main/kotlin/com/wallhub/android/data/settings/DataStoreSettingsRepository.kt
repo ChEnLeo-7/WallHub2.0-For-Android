@@ -143,6 +143,22 @@ class DataStoreSettingsRepository
             store.setDownloadProxyEnabled(enabled)
         }
 
+        override suspend fun setDownloadPreferencesAndEnable(
+            maxConcurrentDownloads: Int,
+            chunkDownloadConcurrency: Int,
+            proxyUrl: String,
+            mediaCacheLimitMb: Int,
+            enable: Boolean,
+        ) {
+            store.setDownloadPreferencesAndEnable(
+                maxConcurrentDownloads,
+                chunkDownloadConcurrency,
+                proxyUrl,
+                mediaCacheLimitMb,
+                enable,
+            )
+        }
+
         override suspend fun setSteamAccessEnabled(enabled: Boolean) {
             store.setSteamAccessEnabled(enabled)
         }

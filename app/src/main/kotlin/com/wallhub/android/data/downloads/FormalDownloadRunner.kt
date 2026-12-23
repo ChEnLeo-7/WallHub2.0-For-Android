@@ -9,6 +9,7 @@ import com.wallhub.android.core.database.FormalTaskRecordEntity
 import com.wallhub.android.core.format.formatByteSize
 import com.wallhub.android.core.model.DownloadAction
 import com.wallhub.android.core.model.DownloadCredentialMode
+import com.wallhub.android.core.model.effectiveDownloadProxyUrl
 import com.wallhub.android.core.model.DownloadStatus
 import com.wallhub.android.core.model.SettingsRepository
 import com.wallhub.android.core.model.SteamContentCredential
@@ -211,8 +212,10 @@ internal class FormalDownloadRunner
                                 message = applicationContext.getString(R.string.backend_download_reading_workshop_details),
                             )
                         val activeProxyUrl =
-                            downloadPreferences.downloadProxyUrl
-                                .takeIf { downloadPreferences.downloadProxyEnabled }
+                            effectiveDownloadProxyUrl(
+                                downloadPreferences.downloadProxyEnabled,
+                                downloadPreferences.downloadProxyUrl,
+                            )
                                 .orEmpty()
                         val (target, credential) =
                             resolveDownloadTargetAndCredential(

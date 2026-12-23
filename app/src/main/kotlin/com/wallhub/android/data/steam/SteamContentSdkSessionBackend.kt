@@ -9,6 +9,7 @@ import com.wallhub.android.core.model.SteamSessionFailureKind
 import com.wallhub.android.core.model.SteamSessionRepository
 import com.wallhub.android.core.model.SteamSessionState
 import com.wallhub.android.core.model.SteamVerificationMethod
+import com.wallhub.android.data.steamaccess.SteamTransportDiagnostics
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
@@ -49,6 +50,7 @@ private fun steamAccountRecoveryDelayMs(shortSessionFailures: Long): Long {
 
 private const val FIRST_RECOVERY_BACKOFF_MS = 1_000L
 private const val MAX_RECOVERY_BACKOFF_MS = 60_000L
+private const val RECOVERY_STORM_SUSPEND_DEBT = 5L
 private const val MAX_RECOVERY_BACKOFF_EXPONENT = 6L
 private const val STABLE_ACCOUNT_SESSION_MS = 60_000L
 private const val NANOS_PER_MILLISECOND = 1_000_000L
@@ -284,6 +286,13 @@ internal class SteamContentSdkSessionBackend(
             val current = activeSession.get() ?: return@launchAttempt
             if (!accountName.equals(mutableSession.value.accountName, ignoreCase = true)) return@launchAttempt
             if (current.authorizationGeneration() != generation) return@launchAttempt
+            // A retirement report is a claim about one generation, not a verdict: before the signed-in phase
+            // is replaced, the retained token earns one in-place reconnect. Only a session that survives
+            // neither the maintenance grace nor this attempt is actually retired.
+            if (tryInPlaceReconnect(current)) {
+                record("session_retire_avoided_in_place_reconnect generation=$generation")
+                return@launchAttempt
+            }
             val authenticatedAt = authenticatedAtNanos.getAndSet(0L)
             val livedMs =
                 authenticatedAt
@@ -504,6 +513,13 @@ internal class SteamContentSdkSessionBackend(
             restoreWanted.set(false)
             return
         }
+        // The same blip tolerance the maintenance loop gets: one in-place reconnect from the retained token
+        // before the healthy-looking session is torn down for a full credential replay.
+        if (tryInPlaceReconnect(current)) {
+            record("session_recovery_avoided_full_restore_in_place_reconnect")
+            restoreWanted.set(false)
+            return
+        }
         if (releaseSessionIfCurrent(current)) {
             publish(
                 SteamSessionPhase.RESTORABLE,
@@ -605,6 +621,7 @@ internal class SteamContentSdkSessionBackend(
     }
 
     private fun scheduleNetworkReadinessRetry() {
+        if (networkReadiness.state.value.isReady) shortSessionFailures.set(0L)
         scheduleStoredRecovery(failures = recoveryPlansThisNetwork.get() + 1L)
     }
 
@@ -620,6 +637,13 @@ internal class SteamContentSdkSessionBackend(
             return
         }
         val retryDebt = failures.coerceAtLeast(1L)
+        // Block five: recovery storm governance - once the account session has failed
+        // deeply, keep suspending account recovery so the storm stops consuming lanes
+        // and proxy share; the debt resets when network readiness returns healthy.
+        if (retryDebt >= RECOVERY_STORM_SUSPEND_DEBT) {
+            record("session_recovery_storm_suspended retryDebt=$retryDebt")
+            return
+        }
         val delayMs = maxOf(steamAccountRecoveryDelayMs(retryDebt), minimumDelayMs)
         lateinit var scheduled: Job
         scheduled =
@@ -1401,6 +1425,12 @@ internal class SteamContentSdkSessionBackend(
                 // Every stop is named. A maintenance loop that simply stops looks exactly like a session with
                 // nothing wrong with it - no tick, no line - and one device reading was precisely that: three
                 // minutes of silence from a live process. So the reason is recorded rather than inferred.
+                //
+                // A single failed tick is no longer a verdict: a brief CM transport blip used to retire the
+                // whole signed-in generation and publish RESTORABLE within one tick. Now a failure first
+                // earns one in-place reconnect against this exact generation, and retirement waits until
+                // MAINTENANCE_FAILURE_GRACE_COUNT consecutive failures have been confirmed.
+                var consecutiveFailures = 0L
                 try {
                     while (isActive) {
                         delay(maintenanceIntervalMs)
@@ -1414,13 +1444,43 @@ internal class SteamContentSdkSessionBackend(
                         }
                         val tick = runMaintenanceStep(session)
                         val state = tick.getOrNull()
+                        if (state == SteamContentSdkSessionState.AUTHENTICATED) {
+                            consecutiveFailures = 0L
+                            continue
+                        }
+                        // One redacted line per failing tick: what the maintenance call saw, which failure
+                        // family it belongs to, and the bounded summary - so a device reading can tell a CM
+                        // transport blip from a handle that was already gone without parsing the SDK text.
+                        val tickError = tick.exceptionOrNull()
+                        record(
+                            "session_cm_transport_diag phase=maintenance_tick " +
+                                "state=${state?.name?.lowercase() ?: "unreadable"} " +
+                                "class=${tickError?.javaClass?.simpleName ?: "none"} " +
+                                "transport=${SteamTransportDiagnostics.classifyTransport(tickError)} " +
+                                "detail=${tickError?.message?.let { SteamTransportDiagnostics.sanitizeText(it, 120) }.orEmpty()}",
+                        )
+                        if (tryInPlaceReconnect(session)) {
+                            consecutiveFailures = 0L
+                            record(
+                                "session_maintenance_reconnected_in_place",
+                                error = tick.exceptionOrNull(),
+                                detail = state?.name?.lowercase() ?: "state_unreadable",
+                            )
+                            continue
+                        }
+                        consecutiveFailures += 1L
+                        if (consecutiveFailures < MAINTENANCE_FAILURE_GRACE_COUNT) {
+                            record(
+                                "session_maintenance_grace streak=$consecutiveFailures",
+                                error = tick.exceptionOrNull(),
+                            )
+                            continue
+                        }
                         if (state == null) {
                             record("session_maintenance_failed", error = tick.exceptionOrNull())
-                            reportSessionUnavailable(session)
-                            return@launch
+                        } else {
+                            record("session_lost request_recovery_required confirmed_streak=$consecutiveFailures")
                         }
-                        if (state == SteamContentSdkSessionState.AUTHENTICATED) continue
-                        record("session_lost request_recovery_required")
                         reportSessionUnavailable(session)
                         // Maintenance only detects loss. The report below reaches the sole Backend owner, which
                         // retires this exact generation and schedules the bounded replacement attempt.
@@ -1433,6 +1493,33 @@ internal class SteamContentSdkSessionBackend(
                 }
             }
         maintenanceJob.getAndSet(MaintenanceLoop(session, job))?.job?.cancel()
+    }
+
+    /**
+     * One in-place reconnect against the exact session generation the maintenance loop drives.
+     *
+     * A transient CM transport failure leaves the retained token intact, so rebuilding from it is cheaper than
+     * retiring the generation and replaying a full restore. The attempt is fenced twice - before and after -
+     * so a session replaced meanwhile is never reconnected, and the authenticated registry publication is
+     * refreshed when the reconnect lands on a newer generation, so business reads do not see the recovery as a
+     * dead session. A failure here is not fatal: the caller keeps the grace accounting.
+     */
+    private suspend fun tryInPlaceReconnect(session: SteamContentSdkPlatformSession): Boolean {
+        if (activeSession.get() !== session) return false
+        val outcome =
+            runCatching { withSession { session.reconnect() } }.getOrNull()
+                ?: run {
+                    record("session_cm_transport_diag phase=in_place_reconnect outcome=threw")
+                    return false
+                }
+        record(
+            "session_cm_transport_diag phase=in_place_reconnect " +
+                "outcome=${if (outcome.succeeded) "succeeded" else "failed failure=${outcome.failure.name.lowercase()}"}",
+        )
+        if (!outcome.succeeded) return false
+        if (activeSession.get() !== session) return false
+        runCatching { session.publishAuthenticated() }
+        return runCatching { session.state() }.getOrNull() == SteamContentSdkSessionState.AUTHENTICATED
     }
 
     private suspend fun driveToOutcome(
@@ -1787,6 +1874,7 @@ internal class SteamContentSdkSessionBackend(
                     // A pre-existing token counts only if it is the current account's exact retained token.
                     hasStoredSession = persisted,
                     isConnected = true,
+                    authorizationGeneration = generation,
                 )
                 restoreWanted.set(false)
                 scheduledRecoveryWanted.set(false)
@@ -2077,6 +2165,7 @@ internal class SteamContentSdkSessionBackend(
         verificationMethod: SteamVerificationMethod? = null,
         hasStoredSession: Boolean? = null,
         isConnected: Boolean = false,
+        authorizationGeneration: Long? = null,
         personaName: String? = null,
         avatarUrl: String? = null,
         failureKind: SteamSessionFailureKind? = null,
@@ -2100,6 +2189,9 @@ internal class SteamContentSdkSessionBackend(
                 verificationMethod = verificationMethod,
                 hasStoredSession = hasStoredSession ?: previous.hasStoredSession,
                 isConnected = isConnected,
+                // Carried forward like the profile: only the authenticated-edge publication sets a new one,
+                // so consumers can tell a re-authorized session apart by generation change.
+                authorizationGeneration = authorizationGeneration ?: previous.authorizationGeneration,
             )
         record("phase_${phase.name.lowercase()}")
     }
@@ -2250,6 +2342,14 @@ internal class SteamContentSdkSessionBackend(
 
         /** How much of a maintenance failure's own text a device reading keeps. */
         const val MAINTENANCE_REASON_LENGTH = 160
+
+        /**
+         * Consecutive maintenance failures a session must show before it is retired.
+         *
+         * One failure earns one in-place reconnect and one grace tick; only a second confirmed failure retires
+         * the generation, which is what keeps a brief CM transport blip from publishing a sign-out.
+         */
+        const val MAINTENANCE_FAILURE_GRACE_COUNT = 2L
 
         /** How much of the SDK's rebuild refusal is kept; the bridge already bounds and redacts its own text. */
     }

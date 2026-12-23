@@ -170,6 +170,11 @@ sealed interface SettingsAction {
         val enabled: Boolean,
     ) : SettingsAction
 
+    data class ProxySaveAndEnable(
+        val proxyUrl: String,
+        val enable: Boolean,
+    ) : SettingsAction
+
     data class OnlineStreamCacheLimitChanged(
         val limitMb: Int,
     ) : SettingsAction
@@ -286,6 +291,8 @@ sealed interface SettingsEffect {
     data class ShowMessage(
         val message: String,
     ) : SettingsEffect
+
+    data object ProxySaved : SettingsEffect
 }
 
 internal fun SettingsAction.toEffect(): SettingsEffect? =

@@ -116,6 +116,7 @@
     <string name='settings_language_system'>跟随系统</string>
     <string name='settings_language_simplified_chinese'>简体中文</string>
     <string name='settings_language_english'>英语</string>
+    <string name='settings_language_japanese'>日语</string>
     <string name='settings_content_access_title'>内容访问</string>
     <string name='settings_nsfw_content'>NSFW 内容</string>
     <string name='settings_nsfw_content_description'>开启前需了解该内容的含义</string>
@@ -163,6 +164,9 @@
     <string name='settings_use_network_proxy'>使用网络代理</string>
     <string name='settings_use_network_proxy_description'>Workshop 浏览、Steam 登录、Manifest 与下载统一使用此地址；失败会显式报错，不会回退到直连</string>
     <string name='settings_proxy_unsaved_changes'>启用代理前请先保存修改后的代理地址</string>
+    <string name='settings_proxy_switch_disabled_hint'>当前代理地址为空或格式无效；请打开开关并在下方输入有效地址后保存即可生效</string>
+    <string name='settings_proxy_save_failed'>代理设置保存失败，请重试</string>
+    <string name='settings_proxy_saved'>代理设置已保存</string>
     <string name='settings_proxy_field_label'>HTTP(S) / SOCKS5 代理</string>
     <string name='settings_action_save_proxy_settings'>保存代理设置</string>
     <string name='settings_theme_title'>主题</string>
@@ -206,8 +210,8 @@
     <string name='settings_home_top_info_description'>显示已加载数量、项目总数和页码进度</string>
     <string name='settings_home_search_fab'>首页浮动搜索</string>
     <string name='settings_home_search_fab_description'>使用右下角按钮，并在点击后原地展开搜索框</string>
-    <string name='settings_home_bottom_bar_auto_hide'>首页悬浮底栏滑动下沉</string>
-    <string name='settings_home_bottom_bar_auto_hide_description'>向下浏览首页时下沉悬浮底栏，获得更开阔的内容视野</string>
+    <string name='settings_home_bottom_bar_auto_hide'>首页底部栏滑动隐藏</string>
+    <string name='settings_home_bottom_bar_auto_hide_description'>首页向下滚动时隐藏底部栏，向上滚动或回到顶部时重新显示</string>
     <string name='settings_default_card_action'>卡片默认操作</string>
     <string name='settings_action_download'>下载</string>
     <string name='settings_action_play'>播放</string>
@@ -348,15 +352,17 @@
     <string name='navigation_profile'>我的</string>
     <string name='navigation_downloads'>下载</string>
     <string name='navigation_local'>本地</string>
+    <string name='discover_author_id_fallback'>作者 %1$s</string>
     <string name='discover_rail_trending'>当下热门</string>
     <string name='discover_load_more'>加载更多发现</string>
     <string name='discover_rail_mobile'>手机必用</string>
-    <string name='discover_rail_creator'>焦点创作者</string>
+    <string name='discover_rail_creator'>创作者</string>
     <string name='discover_rail_collection'>焦点作品集</string>
     <string name='discover_load_failed'>发现内容加载失败</string>
     <string name='discover_retry'>重试</string>
     <string name='discover_retry_rail'>重试此主题</string>
     <string name='discover_rail_empty'>此主题暂未找到匹配的壁纸</string>
+    <string name='discover_author_private'>该作者已设置为私密</string>
     <string name='discover_rail_load_failed'>此主题加载失败</string>
     <string name='discover_like_rail'>喜欢此主题</string>
     <string name='discover_dislike_rail'>减少此类主题</string>

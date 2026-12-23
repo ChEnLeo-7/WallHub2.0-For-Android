@@ -51,6 +51,7 @@ internal fun WallHubSettingsScaffold(
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainer,
     contentMaxWidth: Dp = SETTINGS_CONTENT_MAX_WIDTH,
     fillViewport: Boolean = false,
+    contentTopPadding: Dp = 0.dp,
     actions: @Composable RowScope.() -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -65,6 +66,7 @@ internal fun WallHubSettingsScaffold(
             useCollapsingToolbar = useCollapsingToolbar,
             statusBarInsets = WindowInsets(0, 0, 0, 0),
             containerColor = containerColor,
+            contentTopPadding = contentTopPadding,
             content = content,
         )
         return

@@ -82,7 +82,7 @@ fun rememberWallHubDirectionalCollapseConnection(
     return connection
 }
 
-private class WallHubDirectionalCollapseConnection(
+internal class WallHubDirectionalCollapseConnection(
     collapsed: Boolean,
     private val collapseDistancePx: Float,
     private val expandDistancePx: Float,

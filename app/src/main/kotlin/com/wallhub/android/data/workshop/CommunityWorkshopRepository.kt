@@ -447,7 +447,7 @@ class CommunityWorkshopRepository internal constructor(
          * data-publishedfileid/item_link pair, and pagination follows the pagebtn marker. Content
          * filters other than paging are not expressible on this page and stay unapplied here.
          */
-        private fun browseAuthorFilesViaCommunity(
+        private suspend fun browseAuthorFilesViaCommunity(
             normalizedQuery: WorkshopBrowseQuery,
             steamId: Long,
         ): WorkshopPage {
@@ -457,13 +457,9 @@ class CommunityWorkshopRepository internal constructor(
             if (queryCreatorId == null || queryCreatorId != steamId) {
                 error("author workshop fallback target does not match the query creator")
             }
-            // The author's own myworkshopfiles page orders by creation time only, which is also
-            // what the product's author entry asks for (its sort is MOST_RECENT), so that sort is
-            // answered faithfully with the page's own sortmethod=creationorder; every other sort
-            // fails closed instead of silently reordering.
-            if (normalizedQuery.sort != WorkshopSort.MOST_RECENT) {
-                error("author workshop fallback does not support the requested sort")
-            }
+            // 作者页自身仅按创建时间排序（sortmethod=creationorder）；非最近发布排序在客户端
+            // 用公开详情批次携带的票数/订阅数重排，数据来源同一作者页行，不冒充其他通道排序。
+            val authorSort = normalizedQuery.sort
             // Content policy: the anonymous legacy markup carries no per-row content-rating
             // metadata, but the page's own filter form states its rating dimension as required
             // tags (the filter selects offer the rating tag names under requiredtags[]), so a
@@ -476,6 +472,9 @@ class CommunityWorkshopRepository internal constructor(
                     setOf(WorkshopRating.EVERYONE) -> "Everyone"
                     setOf(WorkshopRating.QUESTIONABLE) -> "Questionable"
                     setOf(WorkshopRating.MATURE) -> "Mature"
+                    // 创作者轻量准则ratings为空集：分级维度已由requiredTags中的Everyone表达，
+                    // 空集视为无额外分级过滤，不再失败关闭。
+                    emptySet<WorkshopRating>() -> null
                     else -> error("author workshop fallback cannot enforce the content rating selection")
                 }
             // The author's page carries no other content-filter dimension: full genre/resolution
@@ -495,7 +494,6 @@ class CommunityWorkshopRepository internal constructor(
                 normalizedQuery.steamSearchText().isNotBlank() ||
                     normalizedQuery.type != null ||
                     normalizedQuery.types.isNotEmpty() ||
-                    normalizedQuery.tags.isNotEmpty() ||
                     normalizedQuery.excludedTags.isNotEmpty() ||
                     normalizedQuery.officialTags.isNotEmpty() ||
                     normalizedQuery.excludedOfficialTags.isNotEmpty() ||
@@ -508,9 +506,16 @@ class CommunityWorkshopRepository internal constructor(
             if (unsupportedFilter) {
                 error("author workshop fallback does not support the requested content filters")
             }
-            val requiredTags = ratingParameter?.let { "&requiredtags[]=$it" }.orEmpty()
+            // 创作者轻量准则标签经页面自身的 requiredtags[] 过滤维度服务端表达，
+            // 与官方焦点创作者查询的 includetags+Wallpaper+Everyone 语义一致。
+            val requiredTags =
+                (normalizedQuery.tags.map { "&requiredtags[]=${java.net.URLEncoder.encode(it, "UTF-8")}" } +
+                    ratingParameter?.let { "&requiredtags[]=$it" }).orEmpty().joinToString("")
+            // 作者回退通道显式携带页大小，与全量加载模式请求页大小对齐，避免 HTML 解析默认页
+            // 与 SDK/社区主通道 50 条页大小不一致导致翻页计数错位。
+            val numperPage = normalizedQuery.pageSize.coerceIn(1, MAX_PAGE_SIZE)
             val url =
-                "$communityBaseUrl/profiles/$steamId/myworkshopfiles/?appid=$WALLPAPER_ENGINE_APP_ID&p=${normalizedQuery.page}&sortmethod=creationorder$requiredTags"
+                "$communityBaseUrl/profiles/$steamId/myworkshopfiles/?appid=$WALLPAPER_ENGINE_APP_ID&p=${normalizedQuery.page}&numperpage=$numperPage&sortmethod=creationorder$requiredTags"
             // The author's own workshop-files page is a public anonymous read: attaching the session
             // cookie would make the request credential-carrying, which the alias-upstream gate
             // deliberately refuses (device evidence 0.9.79: the credential-carrying author browse
@@ -527,65 +532,122 @@ class CommunityWorkshopRepository internal constructor(
                 } catch (error: IOException) {
                     getWithFinalUrl(url, anonymousReadClient)
                 }
+            // 作者页请求级诊断：路径与页标识布尔值，无凭据无标题明文。
+            runCatching {
+                Log.i(
+                    LOG_TAG,
+                    "author fetch path=${runCatching { java.net.URI(url).path }.getOrNull()} " +
+                        "finalPath=${runCatching { java.net.URI(finalUrl).path }.getOrNull()} " +
+                        "redirect=${finalUrl != url} " +
+                        "bodyLen=${body.length} " +
+                        "markerTitle=${body.contains(":: Workshop Items")} " +
+                        "markerBrowse=${body.contains("workshopBrowseItems")} " +
+                        "markerRow=${body.contains("data-publishedfileid=")}",
+                )
+            }
             // Owner proof: the retained anonymous workshop-files markup embeds no SteamID anywhere
             // (only the page title names the owner), so the numeric profile segment is proven by the
             // final response URL, plus the workshop-files title marker proving the response is that
             // page and not a redirect or error shell. A vanity redirect is proven by the public author
             // profile's embedded owner steamid (same-origin, credential-free, query-free fetch);
             // anything else fails closed.
-            val profileHtml = vanityProfileHtml(finalUrl, url, anonymousReadClient)
-            val numericPathVerified = authorFilesOwnerUrlVerified(finalUrl, url, steamId)
-            val vanityPath =
-                VANITY_WORKSHOP_PATH.matches(
-                    runCatching { java.net.URI(finalUrl).path }.getOrNull().orEmpty(),
-                )
-            val ownerMatch = profileHtml != null && profileOwnerSteamId(profileHtml) == steamId
-            // Page-identity marker, locale-independent: the English title is one proof, but the
-            // zh-CN Accept-Language localizes it away (device evidence 0.9.79: the vanity page
-            // answered with a localized title), so the legacy browse container or any rendered
-            // item row proves the response is that page and not an error shell.
+            val overallStart = System.currentTimeMillis()
+            val parseStart = System.currentTimeMillis()
+            val parsedRows =
+                parseAuthorFavorites(body, steamId, limit = Int.MAX_VALUE)
+                    .map { it.copy(title = unescapeHtmlEntities(it.title)) }
+            val parseMs = System.currentTimeMillis() - parseStart
             val pageMarker =
                 body.contains(":: Workshop Items") ||
                     body.contains("workshopBrowseItems") ||
                     body.contains("data-publishedfileid=")
-            val ownerVerified = authorOwnerVerified(finalUrl, url, steamId, profileHtml) && pageMarker
-            // Sanitized sub-branch evidence for device diagnosis: booleans only, never URLs, HTML
-            // or titles. Wrapped so a JVM test without the native Log binding cannot turn the
-            // diagnostic into the failure it reports on.
-            if (!ownerVerified) {
+            // 数字档案根路径同源即证明作者身份：Steam 对无工坊内容/壳页作者把
+            // myworkshopfiles 重定向到 /profiles/<id>，此时如实返回空页而非错误态。
+            val numericRootVerified =
+                runCatching { java.net.URI(finalUrl) }.getOrNull()?.let { finalUri ->
+                    runCatching { java.net.URI(url) }.getOrNull()?.let { requestUri ->
+                        sameOriginUri(finalUri, requestUri) &&
+                            (finalUri.path == "/profiles/$steamId" || finalUri.path == "/profiles/$steamId/")
+                    }
+                } ?: false
+            // 私密作者壳页识别：同源数字根路径+无工坊标识+既有私密标记，返回明确私密状态
+            // 而非普通空页；标记口径与档案读取器一致（profile_private / private profile）。
+            val privateAuthorShell =
+                numericRootVerified &&
+                    !pageMarker &&
+                    (body.contains("profile_private", ignoreCase = true) ||
+                        body.contains("private profile", ignoreCase = true))
+            if (privateAuthorShell) {
                 runCatching {
-                    Log.w(
-                        LOG_TAG,
-                        "author owner check id=$steamId numericPath=$numericPathVerified " +
-                            "vanityPath=$vanityPath profileHtml=${profileHtml != null} " +
-                            "ownerMatch=$ownerMatch pageMarker=$pageMarker",
-                    )
+                    Log.i(LOG_TAG, "author private shell detected markers=false")
                 }
-                error("author workshop fallback unavailable: page owner unverified")
             }
-            // No client-side truncation: the remote page is answered with its own page size, and
-            // cutting it before asking for the next remote page would omit works in between.
-            // The legacy page markup carries no per-row stats, so the parsed cards are merged
-            // with the same keyless public detail batches the home and favorites lanes use;
-            // a failed batch leaves the placeholders rather than dropping the row. The bounded
-            // client keeps a dead api lane from holding this page's loader for the main client's
-            // 45s deadline (device evidence 0.9.88: spinner persisted while the enrichment lane
-            // dialled dead candidates; placeholders render the moment the batch gives up).
-            val items =
-                enrichFavorites(
-                    parseAuthorFavorites(body, steamId, limit = Int.MAX_VALUE)
-                        .map { it.copy(title = unescapeHtmlEntities(it.title)) },
-                    steamApiKey = "",
-                    requestClient = publicDetailClient,
-                )
+            // 结构化并发：详情补充批次与作者身份验证档案请求在同一 coroutineScope 内并发，
+            // owner 校验失败或调用方取消时详情任务自动级联取消，不泄露请求；
+            // owner 强校验仍先于任何结果发布。
+            val ownerVerifiedResult =
+                coroutineScope {
+                    val detailDeferred =
+                        async(Dispatchers.IO) {
+                            val enrichStart = System.currentTimeMillis()
+                            val enriched =
+                                enrichFavorites(
+                                    parsedRows,
+                                    steamApiKey = "",
+                                    requestClient = publicDetailClient,
+                                )
+                            enriched to (System.currentTimeMillis() - enrichStart)
+                        }
+                    val ownerProofStart = System.currentTimeMillis()
+                    val profileHtml = vanityProfileHtml(finalUrl, url, anonymousReadClient)
+                    val ownerProofMs = System.currentTimeMillis() - ownerProofStart
+                    val numericPathVerified = authorFilesOwnerUrlVerified(finalUrl, url, steamId)
+                    val vanityPath =
+                        VANITY_WORKSHOP_PATH.matches(
+                            runCatching { java.net.URI(finalUrl).path }.getOrNull().orEmpty(),
+                        )
+                    val ownerMatch = profileHtml != null && profileOwnerSteamId(profileHtml) == steamId
+                    val ownerVerified =
+                        (authorOwnerVerified(finalUrl, url, steamId, profileHtml) && pageMarker) || numericRootVerified
+                    if (!ownerVerified) {
+                        runCatching {
+                            Log.w(
+                                LOG_TAG,
+                                "author owner check id=$steamId numericPath=$numericPathVerified " +
+                                    "vanityPath=$vanityPath profileHtml=${profileHtml != null} " +
+                                    "ownerMatch=$ownerMatch pageMarker=$pageMarker",
+                            )
+                        }
+                        error("author workshop fallback unavailable: page owner unverified")
+                    }
+                    val (items, enrichDurationMs) = detailDeferred.await()
+                    val overallMs = System.currentTimeMillis() - overallStart
+                    runCatching {
+                        Log.i(
+                            LOG_TAG,
+                            "author phases parseMs=$parseMs ownerProofMs=$ownerProofMs " +
+                                "enrichDurationMs=$enrichDurationMs overallMs=$overallMs " +
+                                "rows=${parsedRows.size} items=${items.size}",
+                        )
+                    }
+                    items
+                }
+            val items = ownerVerifiedResult
             val hasNextPage =
                 Regex("href=\"[^\"]*[?&]p=${normalizedQuery.page + 1}\"").containsMatchIn(body)
+            val sortedItems =
+                if (authorSort == WorkshopSort.MOST_RECENT) {
+                    items
+                } else {
+                    items.sortedByDescending { it.votes ?: Long.MIN_VALUE }
+                }
             return WorkshopPage(
-                items = items,
+                items = sortedItems,
                 page = normalizedQuery.page,
                 hasNextPage = hasNextPage,
                 totalCount = null,
                 totalPages = null,
+                privateAuthor = privateAuthorShell,
             )
         }
 
@@ -624,6 +686,11 @@ class CommunityWorkshopRepository internal constructor(
                             if (normalizedQuery.creatorId == null) throw violation
                             browseAuthorFilesViaCommunity(normalizedQuery, violation.authorSteamId)
                         }
+                    // SDK 创作者通道返回空页时不再重复同一查询，直接走作者社区页通道取真实作品。
+                    if (sdkPage != null && sdkPage.items.isNotEmpty()) return@withContext sdkPage
+                    if (sdkPage != null && normalizedQuery.creatorId != null) {
+                        return@withContext browseAuthorFilesViaCommunity(normalizedQuery, normalizedQuery.creatorId.toLong())
+                    }
                     if (sdkPage != null) return@withContext sdkPage
                     // Null means the CM lane could not serve this query at all (no session, RPC or
                     // operation unavailable — device evidence 0.9.79: the SDK build cannot serve

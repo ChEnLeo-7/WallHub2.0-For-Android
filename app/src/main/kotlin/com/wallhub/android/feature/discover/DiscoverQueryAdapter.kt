@@ -172,13 +172,10 @@ class DiscoverQueryAdapter
                 degradations += DiscoverQueryDegradation.EXACT_KEYWORD_USES_QUOTED_SEARCH
             }
 
-            // D1: trend semantics carry an explicit creation window so the CM SDK path
-            // (which only accepts the DEFAULT trend window) still answers within the
-            // official window. The community HTML path keeps consuming `days`.
-            val trendDays = semantic.toTrendWindowDays()
-            if (trendDays != null && createdAfter == null) {
-                createdAfter = System.currentTimeMillis() / 1_000L - trendDays * 86_400L
-            }
+            // D1 corrected: official trend rails carry the trend window only - days maps
+            // straight onto the SDK's WorkshopTrendWindow - so no extra creation-date
+            // restriction is stacked on top. Explicit curator windows (timestampStart/End)
+            // and year-best dates keep their own handling below and stay untouched.
 
             // D7: creator rails prefer the CM search path ordered by published votes,
             // carried as an author: search text; the author-items API stays the fallback.

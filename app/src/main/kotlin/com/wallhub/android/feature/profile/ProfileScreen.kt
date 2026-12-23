@@ -37,7 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
+
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -131,15 +131,16 @@ class ProfileViewModel
         private val sessionRepository: SteamSessionRepository,
         private val accountRepository: AccountWorkshopRepository,
         private val playtimeRepository: SteamPlaytimeRepository,
+        private val runtimeCache: SteamPlaytimeRuntimeCache,
     ) : ViewModel() {
         val session: StateFlow<SteamSessionState> = sessionRepository.session
         private val _counts = MutableStateFlow(ProfileCounts())
         val counts: StateFlow<ProfileCounts> = _counts
         private val _runtimeHours = MutableStateFlow<Int?>(null)
         val runtimeHours: StateFlow<Int?> = _runtimeHours
-        private var isVisible = false
         private var loadedAccount: String? = null
         private var loadingAccount: String? = null
+        private var runtimeFetchKey: String? = null
         private var profileLoadJob: Job? = null
         private var profileLoadGeneration = 0L
 
@@ -154,22 +155,26 @@ class ProfileViewModel
                     when {
                         current.phase == SteamSessionPhase.SIGNED_IN && current.isConnected -> {
                             _counts.value = accountRepository.collectionCounts.value.toProfileCounts(current)
-                            scheduleProfileLoad(current.accountName)
+                            scheduleRuntimeLoad(current)
                         }
                         current.phase == SteamSessionPhase.SIGNING_IN && current.hasStoredSession -> {
                             cancelProfileLoad()
                             loadedAccount = null
+                            runtimeFetchKey = null
                             _counts.value = ProfileCounts()
                             _runtimeHours.value = null
                         }
                         current.hasSavedRestorableProfile() -> {
                             cancelProfileLoad()
                             loadedAccount = null
+                            runtimeFetchKey = null
                             _counts.value = accountRepository.collectionCounts.value.toProfileCounts(current)
                         }
                         else -> {
                             cancelProfileLoad()
                             loadedAccount = null
+                            runtimeFetchKey = null
+                            runtimeCache.clear()
                             _counts.value = profileCountsForSignedOut()
                             _runtimeHours.value = null
                         }
@@ -182,21 +187,24 @@ class ProfileViewModel
             sessionRepository.reconnectPersistedSession()
         }
 
-        fun setVisible(visible: Boolean) {
-            isVisible = visible
-            if (
-                visible &&
-                session.value.phase == SteamSessionPhase.SIGNED_IN &&
-                session.value.isConnected
-            ) {
-                scheduleProfileLoad(session.value.accountName)
-            } else if (!visible) {
-                cancelProfileLoad()
+        /**
+         * Fetches the recorded runtime only when the session identity changes: a fresh sign-in, an
+         * account switch, or a new authorization generation. Repeated emissions of the same signed-in
+         * session - including profile-only updates - never refetch, and page visibility plays no part.
+         */
+        private fun scheduleRuntimeLoad(current: SteamSessionState) {
+            val accountName = current.accountName
+            if (accountName.isNullOrBlank()) return
+            val key = runtimeSessionKey(current)
+            if (key == runtimeFetchKey || accountName == loadingAccount) return
+            // A recreated profile page (top-level tab switch) seeds from the session-level cache so the
+            // runtime summary shows the last known value immediately instead of "--" during the refetch.
+            runtimeCache.peek(key)?.let { cachedHours ->
+                _runtimeHours.value = cachedHours
+                loadedAccount = accountName
+                runtimeFetchKey = key
+                return
             }
-        }
-
-        private fun scheduleProfileLoad(accountName: String?) {
-            if (!shouldScheduleProfileLoad(isVisible, accountName, loadedAccount) || accountName == loadingAccount) return
             cancelProfileLoad()
             if (!accountName.equals(loadedAccount, ignoreCase = true)) _runtimeHours.value = null
             loadingAccount = accountName
@@ -216,12 +224,17 @@ class ProfileViewModel
                         if (profileLoadGeneration == generation) {
                             _runtimeHours.value = hours
                             loadedAccount = accountName
+                            runtimeFetchKey = key
+                            hours?.let { runtimeCache.put(key, it) }
                         }
                     } finally {
                         if (profileLoadGeneration == generation) loadingAccount = null
                     }
                 }
         }
+
+        private fun runtimeSessionKey(session: SteamSessionState): String =
+            "${session.accountName?.lowercase()}#${session.authorizationGeneration ?: -1L}"
 
         private fun cancelProfileLoad() {
             profileLoadGeneration += 1L
@@ -230,15 +243,6 @@ class ProfileViewModel
             loadingAccount = null
         }
     }
-
-internal fun shouldScheduleProfileLoad(
-    isVisible: Boolean,
-    accountName: String?,
-    loadedAccount: String?,
-): Boolean =
-    isVisible &&
-        !accountName.isNullOrBlank() &&
-        !accountName.equals(loadedAccount, ignoreCase = true)
 
 private const val PROFILE_LOAD_IDLE_DELAY_MS = 300L
 private const val WALLPAPER_ENGINE_APP_ID = 431960
@@ -260,10 +264,6 @@ fun ProfileRoute(
     val hasSavedSession = session.hasSavedRestorableProfile()
     val isRestoring = session.phase == SteamSessionPhase.SIGNING_IN && session.hasStoredSession
     val onRetryRestore = viewModel::retryReconnect
-    DisposableEffect(viewModel) {
-        viewModel.setVisible(true)
-        onDispose { viewModel.setVisible(false) }
-    }
     val profileStyle = wallHubStyle()
     val bettbox = profileStyle.capabilities.bettboxSurfaces
     WallHubPageScaffold(

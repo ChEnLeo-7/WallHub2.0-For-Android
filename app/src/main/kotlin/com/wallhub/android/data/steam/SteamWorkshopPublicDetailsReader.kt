@@ -8,6 +8,9 @@ import com.wallhub.android.core.model.WorkshopDetail
 import io.steamcontent.sdk.WorkshopDetailsStatus
 import io.steamcontent.sdk.WorkshopResult
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 
 /** Typed public CM detail and collection reads, including partial-batch preservation and handle cleanup. */
@@ -35,13 +38,21 @@ internal class SteamWorkshopPublicDetailsReader(
             if (ids.isEmpty()) return@withContext CmPublicDetailsBatch(emptyList())
             runCatchingUnavailable {
                 val readEpoch = cache.publicEpoch.get()
-                val entries = ids.chunked(MAX_DETAILS_ITEMS).flatMap { batch ->
-                    gateway.read(
-                        key = publicWorkshopReadKey(readEpoch, "typed-details:${batch.joinToString(",")}"),
-                        kind = WorkshopReadKind.DETAILS,
-                        priority = WorkshopReadPriority.FOREGROUND,
-                    ) { engine.openWorkshopItems(batch.toLongArray(), WALLPAPER_ENGINE_APP_ID.toLong()) }
-                }
+                // Block three: detail chunks resolve concurrently instead of serially,
+                // so a multi-chunk focus rail publication no longer pays chunk-after-chunk.
+                val entries =
+                    coroutineScope {
+                        ids.chunked(MAX_DETAILS_ITEMS)
+                            .map { batch ->
+                                async {
+                                    gateway.read(
+                                        key = publicWorkshopReadKey(readEpoch, "typed-details:${batch.joinToString(",")}"),
+                                        kind = WorkshopReadKind.DETAILS,
+                                        priority = WorkshopReadPriority.FOREGROUND,
+                                    ) { engine.openWorkshopItems(batch.toLongArray(), WALLPAPER_ENGINE_APP_ID.toLong()) }
+                                }
+                            }.awaitAll().flatten()
+                    }
                 try {
                     val response =
                         CmPublicDetailsBatch(

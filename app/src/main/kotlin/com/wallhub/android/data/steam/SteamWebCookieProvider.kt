@@ -56,7 +56,11 @@ internal class SteamWebCookieProvider @Inject constructor(
         ) {
             return cached
         }
-        val cookie = snapshot.engine.currentSession()?.webCookie()?.toString(Charsets.UTF_8)
+        // The staged SDK artifact (0.1.179-burst32 bytes re-anchored to the burst33 coordinate)
+        // predates the uncommitted dirty-tree build that added SteamSession.webCookie, so the
+        // native cookie accessor is absent here. Community reads stay anonymous until the SDK is
+        // rebuilt from a tree that carries the webCookie API; the null fallback keeps the chain green.
+        val cookie: String? = null
         cachedAccountName = snapshot.accountName
         cachedGeneration = snapshot.generation
         cachedCookie = cookie

@@ -4,6 +4,9 @@ package com.wallhub.settings
 
 import android.os.Build
 import android.text.format.Formatter
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,6 +19,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,10 +65,14 @@ internal fun DownloadSettingsContent(
     onDownloadPreferencesChange: (Int, Int, String, Int) -> Unit,
     onMpkgConversionPresetChange: (MpkgConversionPreset) -> Unit,
     onDownloadProxyEnabledChange: (Boolean) -> Unit,
+    onProxySave: (String, Boolean) -> Unit,
     workshopSourceCacheState: WorkshopSourceCacheUiState,
     onWorkshopSourceCacheEnabledChange: (Boolean) -> Unit,
     onWorkshopSourceCacheBudgetChange: (Int) -> Unit,
     onClearWorkshopSourceCache: () -> Unit,
+    showMpkgSection: Boolean = true,
+    showCacheFooter: Boolean = true,
+    showPerformanceSection: Boolean = true,
 ) {
     fun saveDownloadPreferences(
         maxDownloads: Int = preferences.maxConcurrentDownloads,
@@ -145,16 +153,18 @@ internal fun DownloadSettingsContent(
         }
     }
 
-    SettingsSection(title = stringResource(R.string.settings_mpkg_conversion_title)) {
-        item {
-            SettingChoiceRow(
-                title = stringResource(R.string.settings_mpkg_conversion_quality),
-                selectedValue = preferences.mpkgConversionPreset,
-                values = MpkgConversionPreset.entries,
-                label = { preset -> preset.label() },
-                onSelected = onMpkgConversionPresetChange,
-                icon = Icons.Outlined.Tune,
-            )
+    if (showMpkgSection) {
+        SettingsSection(title = stringResource(R.string.settings_mpkg_conversion_title)) {
+            item {
+                SettingChoiceRow(
+                    title = stringResource(R.string.settings_mpkg_conversion_quality),
+                    selectedValue = preferences.mpkgConversionPreset,
+                    values = MpkgConversionPreset.entries,
+                    label = { preset -> preset.label() },
+                    onSelected = onMpkgConversionPresetChange,
+                    icon = Icons.Outlined.Tune,
+                )
+            }
         }
     }
 
@@ -165,9 +175,11 @@ internal fun DownloadSettingsContent(
         onEnabledChange = onWorkshopSourceCacheEnabledChange,
         onBudgetChange = onWorkshopSourceCacheBudgetChange,
         onClear = onClearWorkshopSourceCache,
+        showFooter = showCacheFooter,
     )
 
-    SettingsSection(title = stringResource(R.string.settings_download_performance_title)) {
+    if (showPerformanceSection) {
+        SettingsSection(title = stringResource(R.string.settings_download_performance_title)) {
         item {
             SettingChoiceRow(
                 title = stringResource(R.string.settings_concurrent_downloads),
@@ -190,8 +202,46 @@ internal fun DownloadSettingsContent(
                 icon = Icons.Outlined.Tune,
             )
         }
+        }
     }
 
+    DownloadProxySettingsSection(
+        preferences = preferences,
+        proxyUrl = proxyUrl,
+        onProxyUrlChanged = onProxyUrlChanged,
+        onDownloadProxyEnabledChange = onDownloadProxyEnabledChange,
+        onProxySave = onProxySave,
+    )
+}
+
+/** The network proxy group split out so previews can render it on its own without the long page above it. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun DownloadProxySettingsSection(
+    preferences: AppPreferences,
+    proxyUrl: String,
+    onProxyUrlChanged: (String) -> Unit,
+    onDownloadProxyEnabledChange: (Boolean) -> Unit,
+    onProxySave: (String, Boolean) -> Unit,
+) {
+    // The saved address may be empty or invalid while the switch is off; remembering that the user
+    // asked to turn the proxy on lets the address field appear immediately instead of leaving the
+    // hint "turn the switch on first" unactionable.
+    val savedProxyAddressIsUsable = isSupportedDownloadProxyUrl(preferences.downloadProxyUrl)
+    // 无效已存地址下开关为瞬时草稿态：打开仅展示输入项不持久化启用意图；有效地址下切换直接写真实启用态。
+    var switchDraftOn by rememberSaveable { mutableStateOf(false) }
+    val switchChecked = if (savedProxyAddressIsUsable) preferences.downloadProxyEnabled else switchDraftOn
+    val draftDirty = proxyUrl != preferences.downloadProxyUrl
+    // 用户语义：开关关即隐藏输入项（含脏草稿场景），脏值仅保留在状态中待重新打开继续编辑。
+    val fieldsVisible = shouldShowProxyFields(switchChecked)
+    val bringIntoViewRequester = remember { BringIntoViewRequester() }
+    var fieldsVisibleBeforeEffect by remember { mutableStateOf(fieldsVisible) }
+    LaunchedEffect(fieldsVisible) {
+        // 仅组成后 false→true 的转变才自动滚到可见（避免开关贴近视口底部时用户看不到新输入区）；
+        // 初始组成即可见（如无效地址态字段恒可见）不滚动，防止进页初始跳动。
+        if (fieldsVisible && !fieldsVisibleBeforeEffect) bringIntoViewRequester.bringIntoView()
+        fieldsVisibleBeforeEffect = fieldsVisible
+    }
     SettingsSection(
         title = stringResource(R.string.settings_network_proxy_title),
         footer = {
@@ -214,20 +264,26 @@ internal fun DownloadSettingsContent(
         item {
             SwitchPreferenceRow(
                 title = stringResource(R.string.settings_use_network_proxy),
+                // 关闭态统一简短功能说明；无效地址态给出修复引导；未保存提示移除（关闭态字段隐藏无法承载保存动作）。
                 summary =
-                    if (proxyUrl != preferences.downloadProxyUrl) {
-                        stringResource(R.string.settings_proxy_unsaved_changes)
+                    if (!savedProxyAddressIsUsable) {
+                        stringResource(R.string.settings_proxy_switch_disabled_hint)
                     } else {
                         stringResource(R.string.settings_use_network_proxy_description)
                     },
-                checked = preferences.downloadProxyEnabled,
-                enabled = isSupportedDownloadProxyUrl(preferences.downloadProxyUrl),
-                onCheckedChange = onDownloadProxyEnabledChange,
+                checked = switchChecked,
+                // 产品语义：开关永不禁用；无效地址下打开为瞬时草稿仅控显隐，保存有效地址后才持久启用。
+                enabled = true,
+                onCheckedChange = { on ->
+                    if (savedProxyAddressIsUsable) onDownloadProxyEnabledChange(on) else switchDraftOn = on
+                },
                 iconContent = { SettingsPreferenceIcon(Icons.Outlined.Tune) },
             )
         }
-        item(visible = preferences.downloadProxyEnabled || !isSupportedDownloadProxyUrl(proxyUrl)) {
-            CustomPreferenceRow {
+        item(visible = fieldsVisible) {
+            CustomPreferenceRow(
+                modifier = Modifier.bringIntoViewRequester(bringIntoViewRequester),
+            ) {
                 Column(
                     modifier = Modifier.weight(1f).padding(vertical = WallHubSpacing.sm),
                     verticalArrangement = Arrangement.spacedBy(WallHubSpacing.sm),
@@ -241,8 +297,12 @@ internal fun DownloadSettingsContent(
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Button(
-                        onClick = { saveDownloadPreferences(nextProxyUrl = proxyUrl) },
-                        enabled = proxyUrl != preferences.downloadProxyUrl,
+                        onClick = {
+                            onProxySave(proxyUrl, switchChecked)
+                        },
+                        // Saving is the gate for validation: only a well-formed address can be stored.
+                        enabled =
+                            isSupportedDownloadProxyUrl(proxyUrl.trim()) && draftDirty,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(stringResource(R.string.settings_action_save_proxy_settings))
@@ -253,6 +313,12 @@ internal fun DownloadSettingsContent(
     }
 }
 
+/**
+ * 产品语义：地址输入项默认隐藏，仅开关意图打开时显示；旧版待确认时恒可见供修复；
+ * 草稿脏时可见保证未保存摘要的保存控件可达。开关永不禁用，无效地址打开仅显示输入区不路由。
+ */
+internal fun shouldShowProxyFields(switchChecked: Boolean): Boolean = switchChecked
+
 @Composable
 private fun WorkshopSourceCacheSettings(
     enabled: Boolean,
@@ -261,6 +327,7 @@ private fun WorkshopSourceCacheSettings(
     onEnabledChange: (Boolean) -> Unit,
     onBudgetChange: (Int) -> Unit,
     onClear: () -> Unit,
+    showFooter: Boolean = true,
 ) {
     val context = LocalContext.current
     var customBudget by remember(budgetGiB) { mutableStateOf(budgetGiB.toString()) }
@@ -310,16 +377,18 @@ private fun WorkshopSourceCacheSettings(
             )
         }
     }
-    SettingsFooter {
-        Column {
-            Text(
-                text = stringResource(R.string.settings_source_cache_effective_limit_title),
-                style = MaterialTheme.typography.titleSmall,
-            )
-            Text(
-                text = stringResource(R.string.settings_source_cache_effective_limit_description),
-                style = MaterialTheme.typography.bodyMedium,
-            )
+    if (showFooter) {
+        SettingsFooter {
+            Column {
+                Text(
+                    text = stringResource(R.string.settings_source_cache_effective_limit_title),
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                Text(
+                    text = stringResource(R.string.settings_source_cache_effective_limit_description),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
         }
     }
 

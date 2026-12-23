@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -100,9 +101,9 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
-import coil.compose.AsyncImage
 import com.wallhub.android.R
 import com.wallhub.android.core.designsystem.MpkgConversionOptions
+import com.wallhub.android.core.designsystem.WallHubCoverImage
 import com.wallhub.android.core.designsystem.WallHubEmptyState
 import com.wallhub.android.core.designsystem.WallHubShapeTokens
 import com.wallhub.android.core.designsystem.WallHubDividerVariant
@@ -119,6 +120,7 @@ import com.wallhub.android.core.designsystem.WorkshopTypeFilterMenu
 import com.wallhub.android.core.format.formatByteSize
 import com.wallhub.android.core.designsystem.localizedTitle
 import com.wallhub.android.core.designsystem.requiresLegacyPublicDownloadPermission
+import com.wallhub.android.feature.home.homeWorkshopCoverRequest
 import com.wallhub.android.core.model.DownloadAction
 import com.wallhub.android.core.model.DownloadEnqueueResult
 import com.wallhub.android.core.model.DownloadLiveActivity
@@ -1124,8 +1126,10 @@ private fun DownloadTaskCard(
                 contentAlignment = Alignment.Center,
             ) {
                 if (!task.previewUrl.isNullOrBlank()) {
-                    AsyncImage(
-                        model = task.previewUrl,
+                    val cardContext = LocalContext.current
+                    val thumbnailSizePx = with(LocalDensity.current) { DOWNLOAD_THUMBNAIL_SIZE.roundToPx() }
+                    WallHubCoverImage(
+                        model = homeWorkshopCoverRequest(cardContext, task.previewUrl, thumbnailSizePx),
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
@@ -1236,37 +1240,52 @@ private fun DownloadTaskCard(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
-                    if (
-                        task.type == com.wallhub.android.core.model.WorkshopType.VIDEO &&
-                            task.status == DownloadStatus.COMPLETED &&
-                            !task.stagingDirectory.isNullOrBlank()
-                    ) {
-                        DownloadCompactIconButton(
-                            icon = Icons.Outlined.PlayArrow,
-                            label = stringResource(R.string.downloads_play_video),
-                            onClick = onPlayVideo,
-                        )
-                    }
-                    if (task.canReconvert()) {
-                        DownloadCompactIconButton(
-                            icon = Icons.Outlined.Refresh,
-                            label = stringResource(R.string.downloads_action_reconvert),
-                            onClick = { showReconversion = true },
-                        )
-                    }
-                    if (task.shouldOfferRawZipExport()) {
-                        DownloadCompactIconButton(
-                            icon = Icons.Outlined.FileUpload,
-                            label = stringResource(R.string.downloads_action_export_raw_zip),
-                            onClick = { onAction(DownloadAction.EXPORT) },
-                        )
-                    }
-                    task.availableActions.forEach { action ->
-                        DownloadCompactIconButton(
-                            icon = action.icon(),
-                            label = action.label(),
-                            onClick = { onAction(action) },
-                        )
+                    // One fixed-width trailing zone for every card: the play button always occupies
+                    // the first slot and the last available action is pinned to the right edge, so
+                    // their horizontal positions stay identical across cards regardless of how many
+                    // secondary actions a status offers.
+                    Box(modifier = Modifier.width(DOWNLOAD_ACTION_ZONE_WIDTH)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(WallHubSpacing.xxs),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (
+                                task.type == com.wallhub.android.core.model.WorkshopType.VIDEO &&
+                                    task.status == DownloadStatus.COMPLETED &&
+                                    !task.stagingDirectory.isNullOrBlank()
+                            ) {
+                                DownloadCompactIconButton(
+                                    icon = Icons.Outlined.PlayArrow,
+                                    label = stringResource(R.string.downloads_play_video),
+                                    onClick = onPlayVideo,
+                                )
+                            } else {
+                                Spacer(modifier = Modifier.size(DOWNLOAD_ACTION_BUTTON_SIZE))
+                            }
+                            if (task.canReconvert()) {
+                                DownloadCompactIconButton(
+                                    icon = Icons.Outlined.Refresh,
+                                    label = stringResource(R.string.downloads_action_reconvert),
+                                    onClick = { showReconversion = true },
+                                )
+                            }
+                            if (task.shouldOfferRawZipExport()) {
+                                DownloadCompactIconButton(
+                                    icon = Icons.Outlined.FileUpload,
+                                    label = stringResource(R.string.downloads_action_export_raw_zip),
+                                    onClick = { onAction(DownloadAction.EXPORT) },
+                                )
+                            }
+                            Spacer(modifier = Modifier.weight(1f))
+                            task.availableActions.forEach { action ->
+                                DownloadCompactIconButton(
+                                    icon = action.icon(),
+                                    label = action.label(),
+                                    onClick = { onAction(action) },
+                                )
+                            }
+                        }
                     }
                 }
                 val failedOrCancelled =
@@ -1597,6 +1616,9 @@ private val DOWNLOAD_CARD_GAP = WallHubSpacing.sm
 private val DOWNLOAD_CONTENT_VERTICAL_GAP = WallHubSpacing.xxs
 private val DOWNLOAD_THUMBNAIL_SIZE = 80.dp
 private val DOWNLOAD_ACTION_BUTTON_SIZE = 38.dp
+
+// Play slot (38) + gap + up to two right-pinned actions (38*2 + gap) + slack.
+private val DOWNLOAD_ACTION_ZONE_WIDTH = 130.dp
 private val DOWNLOAD_CARD_TONAL_ELEVATION = 1.dp
 private val PROGRESS_INDICATOR_HEIGHT = 6.dp
 private val DOWNLOAD_DRAG_ELEVATION = WallHubSpacing.xs

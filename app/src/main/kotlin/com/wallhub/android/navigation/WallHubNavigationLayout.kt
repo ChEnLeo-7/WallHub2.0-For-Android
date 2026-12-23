@@ -62,7 +62,17 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
@@ -90,7 +100,9 @@ private data class MovableNavHostParams(
     val navController: NavHostController,
     val homeScrollRequest: Int,
     val homeResetRequest: Int,
-    val discoverRefreshRequest: Int,
+    val discoverInteractionRequest: Int,
+    val discoverScrollTopRequest: Int,
+    val onDiscoverScrollTopRequested: () -> Unit,
     val onHomeContextMenuActiveChanged: (Boolean) -> Unit,
     val onHomeBottomNavigationCollapsedChanged: (Boolean) -> Unit,
     val homeFloatingBottomBarAutoHideActive: Boolean,
@@ -113,7 +125,9 @@ internal fun WallHubAdaptiveNavigationLayout(
     homeScrollRequest: Int,
     homeResetRequest: Int,
     onHomeResetRequest: () -> Unit,
-    discoverRefreshRequest: Int,
+    discoverInteractionRequest: Int,
+    discoverScrollTopRequest: Int,
+    onDiscoverScrollTopRequested: () -> Unit,
     fullscreenPlayback: Boolean,
     onFullscreenPlaybackChanged: (Boolean) -> Unit,
 ) {
@@ -127,7 +141,9 @@ internal fun WallHubAdaptiveNavigationLayout(
                 navController = params.navController,
                 homeScrollRequest = params.homeScrollRequest,
                 homeResetRequest = params.homeResetRequest,
-                discoverRefreshRequest = params.discoverRefreshRequest,
+                discoverRefreshRequest = params.discoverInteractionRequest,
+                discoverScrollTopRequest = params.discoverScrollTopRequest,
+                onDiscoverScrollTopRequested = params.onDiscoverScrollTopRequested,
                 onHomeContextMenuActiveChanged = params.onHomeContextMenuActiveChanged,
                 onHomeBottomNavigationCollapsedChanged = params.onHomeBottomNavigationCollapsedChanged,
                 homeFloatingBottomBarAutoHideActive = params.homeFloatingBottomBarAutoHideActive,
@@ -144,7 +160,9 @@ internal fun WallHubAdaptiveNavigationLayout(
                 navController,
                 homeScrollRequest,
                 homeResetRequest,
-                discoverRefreshRequest,
+                discoverInteractionRequest,
+                discoverScrollTopRequest,
+                onDiscoverScrollTopRequested,
                 onHomeContextMenuActiveChanged,
                 onHomeBottomNavigationCollapsedChanged,
                 floating,
@@ -199,7 +217,7 @@ internal fun WallHubAdaptiveNavigationLayout(
                             Modifier
                                 .fillMaxSize()
                                 .consumeWindowInsets(WindowInsets.navigationBars),
-                            false,
+                            homeBottomBarAutoHideEnabled,
                             true,
                         )
                     }
@@ -245,7 +263,7 @@ internal fun WallHubAdaptiveNavigationLayout(
                 ) { padding ->
                     host(
                         Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding),
-                        false,
+                        homeBottomBarAutoHideEnabled,
                         true,
                     )
                 }
@@ -504,7 +522,7 @@ private fun StandardBottomNavigation(
 }
 
 @Composable
-private fun WallHubPadNavigationSidebar(
+internal fun WallHubPadNavigationSidebar(
     destinations: List<TopLevelDestination>,
     currentDestination: TopLevelDestination?,
     expanded: Boolean,
@@ -516,24 +534,34 @@ private fun WallHubPadNavigationSidebar(
     modifier: Modifier = Modifier,
 ) {
     val navigationStyle = wallHubStyle()
+    // 横屏窄高窗口下导航栏可用高度有限：高度不足时依次去掉文字标签与顶部标识，
+    // 保证纵向导航条目完整可见、不溢出裁切；竖屏与宽屏不受影响。
+    val screenHeightDp = LocalConfiguration.current.screenHeightDp
+    val showRailHeader = screenHeightDp >= 400
+    val showRailLabels = screenHeightDp >= 380
     NavigationRail(
         modifier = modifier.width(80.dp).fillMaxHeight(),
         containerColor = navigationStyle.navigation.railContainer,
+        // 外壳已处理状态栏内衬；导航栏内部不再消费水平安全区（横屏左侧手势区等），
+        // 避免 80dp 固定宽度内再扣左边距导致内容右贴边裁切。
+        windowInsets = WindowInsets(0, 0, 0, 0),
         header = {
-            Box(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                IconButton(
-                    onClick = onHomeReset,
-                    enabled = enabled,
-                    modifier = Modifier.size(48.dp),
+            if (showRailHeader) {
+                Box(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Image(
-                        painter = painterResource(R.drawable.wallhub_logo),
-                        contentDescription = stringResource(R.string.home_reset),
-                        modifier = Modifier.size(40.dp).clip(MaterialTheme.shapes.medium),
-                    )
+                    IconButton(
+                        onClick = onHomeReset,
+                        enabled = enabled,
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Image(
+                            painter = painterResource(R.drawable.wallhub_logo),
+                            contentDescription = stringResource(R.string.home_reset),
+                            modifier = Modifier.size(40.dp).clip(MaterialTheme.shapes.medium),
+                        )
+                    }
                 }
             }
         },
@@ -545,6 +573,7 @@ private fun WallHubPadNavigationSidebar(
             NavigationRailItem(
                 selected = selected,
                 enabled = enabled,
+                modifier = Modifier.fillMaxWidth(),
                 onClick = {
                     if (destination == TopLevelDestination.HOME) onHomeReturn() else onNavigateTo(destination)
                 },
@@ -554,7 +583,11 @@ private fun WallHubPadNavigationSidebar(
                         contentDescription = label,
                     )
                 },
-                label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                label = {
+                    if (showRailLabels) {
+                        Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                },
                 colors =
                     NavigationRailItemDefaults.colors(
                         selectedIconColor = navigationStyle.navigation.drawerSelectedContent,
@@ -570,6 +603,77 @@ internal fun shouldShowAdaptiveNavigation(
     isTopLevelDestination: Boolean,
     fullscreenPlayback: Boolean,
 ): Boolean = isTopLevelDestination && !fullscreenPlayback
+
+/**
+ * 应用外壳导航分支按可用尺寸选择：横屏窗口（宽>高）即使宽度不足 600dp 紧凑阈值，
+ * 也走左侧边栏分支；竖屏（高>宽）始终保留紧凑底部导航；全屏播放保持紧凑分支以维持沉浸。
+ * 仅作用于外壳导航分支，不改动全局宽度分类（其他页面仍按原尺寸类取用）。
+ */
+/**
+ * 方向感知状态栏策略纯判定：横屏窗口（宽>高）隐藏状态栏、竖屏恢复显示；
+ * 全屏播放期间交由既有播放沉浸逻辑独占，避免策略冲突。
+ */
+internal fun wallHubStatusBarHiddenByOrientation(
+    widthDp: Dp,
+    heightDp: Dp,
+    fullscreenPlayback: Boolean,
+): Boolean = !fullscreenPlayback && widthDp > heightDp
+
+/**
+ * 横屏隐藏状态栏时采用瞬态行为（边缘下拉唤出后超时自动回隐）；
+ * 竖屏返回 null 表示恢复进入横屏前保存的既有行为，避免污染播放沉浸配置。
+ */
+internal fun wallHubStatusBarBehaviorForOrientation(hidden: Boolean): Int? =
+    if (hidden) WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE else null
+
+/**
+ * 横屏隐藏状态栏（仅状态栏，保留导航/手势栏）、竖屏恢复显示；尺寸变化实时响应。
+ * 跟随项目既有 WindowCompat/WindowInsetsControllerCompat 沉浸式模式。
+ */
+@Composable
+internal fun WallHubLandscapeStatusBarEffect(
+    widthDp: Dp,
+    heightDp: Dp,
+    fullscreenPlayback: Boolean,
+) {
+    val activity = LocalContext.current as? android.app.Activity
+    val hidden = wallHubStatusBarHiddenByOrientation(widthDp, heightDp, fullscreenPlayback)
+    // 进入横屏策略前保存既有 systemBarsBehavior，退出横屏时恢复，避免污染后续播放沉浸配置。
+    var savedBarsBehavior by remember { mutableStateOf<Int?>(null) }
+    // 键含 fullscreenPlayback 与 activity：进出全屏播放、Activity 重建时重新应用方向策略；
+    // 系统 transient 显隐事件不改变这些键，不会触发重复 hide 造成闪烁。
+    LaunchedEffect(hidden, fullscreenPlayback, activity) {
+        if (fullscreenPlayback) return@LaunchedEffect
+        val window = activity?.window ?: return@LaunchedEffect
+        val decor = window.decorView as? android.view.ViewGroup ?: return@LaunchedEffect
+        val controller = WindowCompat.getInsetsController(window, decor)
+        if (hidden) {
+            // 瞬态行为：边缘下拉唤出的状态栏超时自动回隐，维持沉浸。
+            val current = controller.systemBarsBehavior
+            if (current != WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE && savedBarsBehavior == null) {
+                savedBarsBehavior = current
+            }
+            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsetsCompat.Type.statusBars())
+        } else {
+            savedBarsBehavior?.let { controller.systemBarsBehavior = it }
+            savedBarsBehavior = null
+            controller.show(WindowInsetsCompat.Type.statusBars())
+        }
+    }
+}
+
+internal fun wallHubShellNavigationLayout(
+    widthClass: WallHubWindowLayout,
+    widthDp: Dp,
+    heightDp: Dp,
+    fullscreenPlayback: Boolean,
+): WallHubWindowLayout =
+    when {
+        widthClass != WallHubWindowLayout.COMPACT -> widthClass
+        widthDp > heightDp && !fullscreenPlayback -> WallHubWindowLayout.MEDIUM
+        else -> widthClass
+    }
 
 internal fun shouldShowFloatingBottomNavigation(
     isTopLevelDestination: Boolean,
