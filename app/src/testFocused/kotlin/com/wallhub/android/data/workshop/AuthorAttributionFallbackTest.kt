@@ -308,19 +308,20 @@ class AuthorAttributionFallbackTest {
     }
 
     @Test
-    fun `other sorts fail closed instead of reordering`() = runBlocking {
+    fun `other sorts serve the author page ordered by client votes`() = runBlocking {
         val server = MockWebServer()
+        server.enqueue(MockResponse().setBody(legacyAuthorPage(AUTHOR_ID)))
+        server.enqueue(MockResponse().setBody(emptyDetails()))
         server.start()
         try {
             val repository = repository(mockClient(server), baseUrl = "http://${server.hostName}:${server.port}") { throw AuthorAttributionViolationException(AUTHOR_ID) }
-            val error =
-                assertFailsWith<IllegalStateException> {
-                    repository.browse(
-                        authorEntryQuery(setOf(WorkshopRating.ALL)).copy(sort = WorkshopSort.TRENDING),
-                    )
-                }
-            assertTrue(error.message!!.contains("sort"))
-            assertEquals(0, server.requestCount)
+            val page =
+                repository.browse(
+                    authorEntryQuery(setOf(WorkshopRating.ALL)).copy(sort = WorkshopSort.TRENDING),
+                )
+            assertEquals(listOf(3844234486L, 3844234487L), page.items.map { it.id })
+            val request = server.takeRequest()
+            assertTrue(request.path!!.contains("sortmethod=creationorder"))
         } finally {
             server.shutdown()
         }
@@ -645,6 +646,293 @@ class AuthorAttributionFallbackTest {
                 chain.proceed(request.newBuilder().url(routed).build())
             }
             .build()
+
+    @Test
+    fun `empty sdk creator page falls back to author page with empty ratings and official tags`() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(MockResponse().setBody(legacyAuthorPage(AUTHOR_ID)))
+        server.enqueue(MockResponse().setBody(emptyDetails()))
+        server.start()
+        try {
+            val repository =
+                repository(mockClient(server), baseUrl = "http://${server.hostName}:${server.port}") {
+                    com.wallhub.android.core.model.WorkshopPage(
+                        items = emptyList(),
+                        page = 1,
+                        hasNextPage = true,
+                        totalCount = 0,
+                        totalPages = 5,
+                    )
+                }
+            val query =
+                WorkshopBrowseQuery(
+                    creatorId = AUTHOR_ID.toString(),
+                    sort = WorkshopSort.MOST_RECENT,
+                    tags = setOf("Wallpaper", "Everyone", "Approved"),
+                    excludedTags = emptySet(),
+                    ratings = emptySet(),
+                    discoverLightCriteria = true,
+                    pageSize = 50,
+                )
+            val page = repository.browse(query)
+            assertEquals(listOf(3844234486L, 3844234487L), page.items.map { it.id })
+            val request = server.takeRequest()
+            val path = request.path!!
+            assertTrue(path.contains("requiredtags%5B%5D=Wallpaper") || path.contains("requiredtags[]=Wallpaper"))
+            assertTrue(path.contains("requiredtags%5B%5D=Everyone") || path.contains("requiredtags[]=Everyone"))
+            assertTrue(path.contains("numperpage=50"))
+            assertTrue(path.contains("sortmethod=creationorder"))
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun `empty sdk creator page with votes sort falls back to author page with client votes sort`() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(MockResponse().setBody(legacyAuthorPage(AUTHOR_ID)))
+        server.enqueue(MockResponse().setBody(emptyDetails()))
+        server.start()
+        try {
+            val repository =
+                repository(mockClient(server), baseUrl = "http://${server.hostName}:${server.port}") {
+                    com.wallhub.android.core.model.WorkshopPage(
+                        items = emptyList(),
+                        page = 1,
+                        hasNextPage = true,
+                        totalCount = 0,
+                        totalPages = 5,
+                    )
+                }
+            val query =
+                WorkshopBrowseQuery(
+                    creatorId = AUTHOR_ID.toString(),
+                    sort = WorkshopSort.MOST_VOTES,
+                    ratings = emptySet(),
+                    discoverLightCriteria = true,
+                    pageSize = 50,
+                )
+            val page = repository.browse(query)
+            assertEquals(listOf(3844234486L, 3844234487L), page.items.map { it.id })
+            val request = server.takeRequest()
+            assertTrue(request.path!!.contains("sortmethod=creationorder"))
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun `private profile shell yields explicit private author state`() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(302)
+                .addHeader("Location", "/profiles/$AUTHOR_ID"),
+        )
+        server.enqueue(
+            MockResponse().setBody(
+                "<html><body>profile_private_info block private profile shell</body></html>",
+            ),
+        )
+        server.start()
+        try {
+            val repository =
+                repository(mockClient(server), baseUrl = "http://${server.hostName}:${server.port}") {
+                    com.wallhub.android.core.model.WorkshopPage(
+                        items = emptyList(),
+                        page = 1,
+                        hasNextPage = true,
+                        totalCount = 0,
+                        totalPages = 5,
+                    )
+                }
+            val query =
+                WorkshopBrowseQuery(
+                    creatorId = AUTHOR_ID.toString(),
+                    sort = WorkshopSort.MOST_RECENT,
+                    ratings = emptySet(),
+                    discoverLightCriteria = true,
+                )
+            val page = repository.browse(query)
+            assertEquals(emptyList(), page.items)
+            assertFalse(page.hasNextPage)
+            assertTrue(page.privateAuthor, "私密壳页须明确私密状态供 UI 区分提示")
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun `public no-workshop shell stays ordinary empty without private flag`() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(302)
+                .addHeader("Location", "/profiles/$AUTHOR_ID"),
+        )
+        server.enqueue(MockResponse().setBody("<html><body>public shell no workshop rows</body></html>"))
+        server.start()
+        try {
+            val repository =
+                repository(mockClient(server), baseUrl = "http://${server.hostName}:${server.port}") {
+                    com.wallhub.android.core.model.WorkshopPage(
+                        items = emptyList(),
+                        page = 1,
+                        hasNextPage = true,
+                        totalCount = 0,
+                        totalPages = 5,
+                    )
+                }
+            val query =
+                WorkshopBrowseQuery(
+                    creatorId = AUTHOR_ID.toString(),
+                    sort = WorkshopSort.MOST_RECENT,
+                    ratings = emptySet(),
+                    discoverLightCriteria = true,
+                )
+            val page = repository.browse(query)
+            assertEquals(emptyList(), page.items)
+            assertFalse(page.privateAuthor, "普通无工坊壳页不得误标私密")
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun `numeric profile root redirect without workshop markers yields empty page not error`() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(302)
+                .addHeader("Location", "/profiles/$AUTHOR_ID"),
+        )
+        server.enqueue(MockResponse().setBody("<html><body>profile shell no workshop</body></html>"))
+        server.enqueue(MockResponse().setBody(emptyDetails()))
+        server.start()
+        try {
+            val repository =
+                repository(mockClient(server), baseUrl = "http://${server.hostName}:${server.port}") {
+                    com.wallhub.android.core.model.WorkshopPage(
+                        items = emptyList(),
+                        page = 1,
+                        hasNextPage = true,
+                        totalCount = 0,
+                        totalPages = 5,
+                    )
+                }
+            val query =
+                WorkshopBrowseQuery(
+                    creatorId = AUTHOR_ID.toString(),
+                    sort = WorkshopSort.MOST_RECENT,
+                    ratings = emptySet(),
+                    discoverLightCriteria = true,
+                )
+            val page = repository.browse(query)
+            assertEquals(emptyList(), page.items)
+            assertFalse(page.hasNextPage, "无工坊内容的作者如实返回无下一页而非错误态")
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun `owner proof failure cancels the concurrent detail batch`() = runBlocking {
+        val server = MockWebServer()
+        // 页标识全缺失的壳页面：owner 校验失败关闭，结构化并发应级联取消详情补充请求。
+        server.enqueue(MockResponse().setBody("<html><body>shell</body></html>"))
+        server.enqueue(MockResponse().setBody(emptyDetails()))
+        server.start()
+        try {
+            val repository =
+                repository(mockClient(server), baseUrl = "http://${server.hostName}:${server.port}") {
+                    com.wallhub.android.core.model.WorkshopPage(
+                        items = emptyList(),
+                        page = 1,
+                        hasNextPage = true,
+                        totalCount = 0,
+                        totalPages = 5,
+                    )
+                }
+            val query =
+                WorkshopBrowseQuery(
+                    creatorId = AUTHOR_ID.toString(),
+                    sort = WorkshopSort.MOST_RECENT,
+                    ratings = emptySet(),
+                    discoverLightCriteria = true,
+                )
+            val result = runCatching { repository.browse(query) }
+            assertTrue(result.isFailure)
+            assertTrue(result.exceptionOrNull() is IllegalStateException)
+            assertTrue(result.exceptionOrNull()!!.message!!.contains("owner unverified"))
+            kotlinx.coroutines.delay(600)
+            assertTrue(
+                server.requestCount <= 2,
+                "详情批次应被级联取消，请求数不超过作者页+档案页两次",
+            )
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun `concurrent owner proof and detail enrichment finish near max not sum`() = runBlocking {
+        val server = MockWebServer()
+        // 路径分派器保证并发请求各得其所，并记录各请求派发时刻用于并发重叠断言。
+        val profileStartNs = java.util.concurrent.atomic.AtomicLong(0)
+        val detailsStartNs = java.util.concurrent.atomic.AtomicLong(0)
+        server.dispatcher =
+            object : okhttp3.mockwebserver.Dispatcher() {
+                override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse {
+                    val path = request.path ?: ""
+                    val body =
+                        when {
+                            path.contains("myworkshopfiles") -> legacyAuthorPage(AUTHOR_ID)
+                            path.contains("/id/") -> {
+                                profileStartNs.set(System.nanoTime())
+                                vanityProfileHtml(AUTHOR_ID, "arzzio")
+                            }
+                            else -> {
+                                detailsStartNs.set(System.nanoTime())
+                                emptyDetails()
+                            }
+                        }
+                    return MockResponse()
+                        .setBody(body)
+                        .setBodyDelay(600, java.util.concurrent.TimeUnit.MILLISECONDS)
+                }
+            }
+        server.start()
+        try {
+            val repository =
+                repository(mockClient(server), baseUrl = "http://${server.hostName}:${server.port}") {
+                    com.wallhub.android.core.model.WorkshopPage(
+                        items = emptyList(),
+                        page = 1,
+                        hasNextPage = true,
+                        totalCount = 0,
+                        totalPages = 5,
+                    )
+                }
+            val query =
+                WorkshopBrowseQuery(
+                    creatorId = AUTHOR_ID.toString(),
+                    sort = WorkshopSort.MOST_RECENT,
+                    ratings = emptySet(),
+                    discoverLightCriteria = true,
+                )
+            val started = System.currentTimeMillis()
+            val page = repository.browse(query)
+            val elapsed = System.currentTimeMillis() - started
+            assertEquals(listOf(3844234486L, 3844234487L), page.items.map { it.id })
+            // 并发结构证据：档案验证请求与详情补充请求的派发时刻应几乎同时（同一 coroutineScope 内启动），
+            // 重叠窗口远小于单次 600ms 延迟，证明二者并发而非串行等待。
+            val overlapMs = Math.abs(profileStartNs.get() - detailsStartNs.get()) / 1_000_000
+            assertTrue(overlapMs < 250, "档案验证与详情补充派发重叠 $overlapMs ms 应小于 250ms")
+            assertTrue(elapsed < 4000, "并发总耗时 $elapsed 异常偏大")
+        } finally {
+            server.shutdown()
+        }
+    }
 
     private companion object {
         const val AUTHOR_ID = 76_561_198_362_535_938L

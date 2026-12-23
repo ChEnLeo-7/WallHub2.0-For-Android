@@ -9,6 +9,7 @@ import com.wallhub.android.core.model.WorkshopBrowseQuery
 import com.wallhub.android.core.model.WorkshopCommentPage
 import com.wallhub.android.core.model.WorkshopDetail
 import com.wallhub.android.core.model.WorkshopPage
+import com.wallhub.android.core.model.WorkshopRepository
 import com.wallhub.android.core.model.WorkshopSummary
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
@@ -24,7 +25,7 @@ class DiscoverMetadataResolverTest {
                 43L to SteamPublicProfile("Bob", "https://steam/avatar/bob"),
             ),
         )
-        val resolver = DiscoverMetadataResolver(repository)
+        val resolver = resolverWith(repository)
 
         val resolved = resolver.enrichWallpapers(
             listOf(
@@ -48,7 +49,7 @@ class DiscoverMetadataResolverTest {
         val repository = RecordingUnifiedRepository(
             profiles = mapOf(42L to SteamPublicProfile("Resolved Alice", avatarUrl = null)),
         )
-        val resolver = DiscoverMetadataResolver(repository)
+        val resolver = resolverWith(repository)
         val trusted =
             unresolvedSummary(id = 1L, creatorId = "42").copy(
                 author = "Trusted Alice",
@@ -75,7 +76,7 @@ class DiscoverMetadataResolverTest {
             profiles = mapOf(42L to SteamPublicProfile("Alice", "https://steam/avatar/alice")),
             collectionTitles = mapOf(collectionId to "Rainy Day Collection"),
         )
-        val resolver = DiscoverMetadataResolver(repository)
+        val resolver = resolverWith(repository)
         val creator = featuredCandidate(
             id = "creator",
             category = DiscoverCategory.CREATOR,
@@ -101,7 +102,7 @@ class DiscoverMetadataResolverTest {
     @Test
     fun `missing focus metadata stays explicitly unresolved instead of using numeric id`() = runTest {
         val repository = RecordingUnifiedRepository()
-        val resolver = DiscoverMetadataResolver(repository)
+        val resolver = resolverWith(repository)
         val collectionId = 987654321L
 
         val resolved = resolver.resolveFeatured(
@@ -118,6 +119,25 @@ class DiscoverMetadataResolverTest {
         assertNull(resolved.title)
     }
 }
+
+private fun resolverWith(unified: SteamUnifiedWorkshopRepository) =
+    DiscoverMetadataResolver(
+        unified,
+        object : WorkshopRepository {
+            override suspend fun browse(query: WorkshopBrowseQuery) =
+                WorkshopPage(items = emptyList(), page = 1, hasNextPage = false)
+
+            override suspend fun getDetail(workshopId: Long) =
+                WorkshopDetail(WorkshopSummary(id = workshopId, title = "", author = ""))
+
+            override suspend fun getComments(
+                workshopId: Long,
+                start: Int,
+                count: Int,
+                ownerId: String?,
+            ): WorkshopCommentPage = throw UnsupportedOperationException("comments are not used by these tests")
+        },
+    )
 
 private class RecordingUnifiedRepository(
     private val profiles: Map<Long, SteamPublicProfile> = emptyMap(),

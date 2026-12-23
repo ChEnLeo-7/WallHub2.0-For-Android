@@ -56,9 +56,10 @@ internal class HomeFixtureFetcher(
 
 /** 为预览安装固定封面取数器：JVM 渲染无网络，封面一律来自本地下载件。 */
 internal fun installHomeFixtureCoverLoader(context: Context, fixtures: List<HomeCoverFixture>) {
+    val bitmaps = fixtures.associateWith { entry -> loadHomeCoverBitmap(entry.fileName) }
     val covers =
         fixtures.associateWith { entry ->
-            BitmapDrawable(context.resources, loadHomeCoverBitmap(entry.fileName))
+            BitmapDrawable(context.resources, bitmaps.getValue(entry))
         }
     val imageLoader =
         ImageLoader.Builder(context)
@@ -75,5 +76,18 @@ internal fun installHomeFixtureCoverLoader(context: Context, fixtures: List<Home
                 )
             }
             .build()
+    // 无头预览里异步取数赶不上静态渲染帧：把各尺寸档位的最终请求地址预填进内存缓存，
+    // 组合期间同步命中，封面与真实加载路径一样经 Coil 管线显示。
+    imageLoader.memoryCache?.let { cache ->
+        fixtures.forEach { entry ->
+            val base = "https://images.steamusercontent.com/ugc/${entry.marker}/preview.jpg"
+            listOf(128, 256, 384).forEach { bucket ->
+                cache.set(
+                    coil.memory.MemoryCache.Key("$base?imw=$bucket&imh=$bucket&ima=fit&impolicy=Letterbox"),
+                    coil.memory.MemoryCache.Value(bitmaps.getValue(entry)),
+                )
+            }
+        }
+    }
     Coil.setImageLoader(imageLoader)
 }

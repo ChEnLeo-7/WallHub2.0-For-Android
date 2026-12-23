@@ -35,7 +35,15 @@ class DiscoverBackupFallbackTest {
                     totalPages = 26,
                 ),
             )
-        val community = RecordingCommunityRepository(WorkshopPage(items = emptyList(), page = 1, hasNextPage = false))
+        val community =
+            RecordingCommunityRepository(
+                WorkshopPage(
+                    items = listOf(summary(id = 101L, creatorId = "42"), summary(id = 102L, creatorId = "77")),
+                    page = 1,
+                    hasNextPage = true,
+                    totalPages = 26,
+                ),
+            )
         val source =
             DefaultDiscoverPageSource(
                 unifiedWorkshopRepository = unified,
@@ -54,10 +62,11 @@ class DiscoverBackupFallbackTest {
                 pageSize = 20,
             )
 
-        assertEquals(listOf(101L), page.items.map { it.id })
+        // 创作者查询跳过备份通道（creatorId 过滤实测不可靠），直接走社区作者页通道。
+        assertEquals(listOf(101L, 102L), page.items.map { it.id })
         assertTrue(page.hasNextPage)
-        assertEquals(1, backup.calls)
-        assertEquals(0, community.calls)
+        assertEquals(0, backup.calls)
+        assertEquals(1, community.calls)
     }
 
     @Test
@@ -199,10 +208,10 @@ class DiscoverBackupFallbackTest {
     }
 }
 
-private fun summary(id: Long, creatorId: String, tags: List<String> = emptyList()) =
+fun summary(id: Long, creatorId: String = "", tags: List<String> = emptyList()) =
     WorkshopSummary(id = id, title = "Item $id", author = "", creatorId = creatorId, tags = tags)
 
-private open class NullUnifiedRepository : SteamUnifiedWorkshopRepository {
+open class NullUnifiedRepository : SteamUnifiedWorkshopRepository {
     override suspend fun browsePublic(query: WorkshopBrowseQuery): WorkshopPage? = null
 
     override suspend fun getPublicDetail(workshopId: Long): WorkshopDetail? = null
@@ -217,7 +226,7 @@ private open class NullUnifiedRepository : SteamUnifiedWorkshopRepository {
     ): WorkshopCommentPage? = null
 }
 
-private class RecordingBackupRepository(
+class RecordingBackupRepository(
     private val page: WorkshopPage,
 ) : DiscoverBackupQueryRepository {
     var calls = 0
@@ -229,7 +238,7 @@ private class RecordingBackupRepository(
     }
 }
 
-private class RecordingCommunityRepository(
+class RecordingCommunityRepository(
     private val page: WorkshopPage,
 ) : WorkshopRepository {
     var calls = 0
@@ -259,7 +268,7 @@ private class RecordingCommunityRepository(
         )
 }
 
-private class NullCollectionResolver : DiscoverCollectionResolver {
+class NullCollectionResolver : DiscoverCollectionResolver {
     override suspend fun browse(collectionId: Long, page: Int, pageSize: Int): WorkshopPage =
         WorkshopPage(items = emptyList(), page = page, hasNextPage = false)
 }

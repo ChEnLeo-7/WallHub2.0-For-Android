@@ -6,6 +6,7 @@ import java.time.Instant
 import org.junit.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** D3: the static rail group is isomorphic to the official interface-script extraction. */
@@ -13,7 +14,6 @@ class DiscoverStaticRailParityTest {
     // 2026-06-25 12:00 UTC: the summer seasonal collection (6/19-7/31) is the only active season.
     private val nowMillis = Instant.parse("2026-06-25T12:00:00Z").toEpochMilli()
     private val specs = discoverStaticFallbackSpecs(SteamWorkshopDataSource.CM_WEBSOCKET, false, nowMillis)
-    private val nowSeconds = nowMillis / 1_000L
 
     @Test
     fun `static group holds the official four approved rails, audio rail, 18 genre rails, and the active season`() {
@@ -49,11 +49,12 @@ class DiscoverStaticRailParityTest {
         assertEquals(0.9f, trendMonth.priority)
         assertTrue(trendMonth.sticky)
         val trendMonthQuery = assertNotNull(trendMonth.queryPlan.query)
-        assertEquals(nowSeconds - 31 * 86_400L, trendMonthQuery.createdAfterEpochSeconds)
+        // Official trend semantics are the trend window only; no extra creation-date stack.
+        assertNull(trendMonthQuery.createdAfterEpochSeconds)
         assertEquals(31, trendMonthQuery.days)
 
         val trendYear = specs.single { it.id == "static:trend-year-approved" }
-        assertEquals(nowSeconds - 365 * 86_400L, assertNotNull(trendYear.queryPlan.query).createdAfterEpochSeconds)
+        assertNull(assertNotNull(trendYear.queryPlan.query).createdAfterEpochSeconds)
 
         assertEquals(0f, specs.single { it.id == "static:trend-year-approved" }.priority)
 
@@ -68,7 +69,7 @@ class DiscoverStaticRailParityTest {
         val audioQuery = assertNotNull(audio.queryPlan.query)
         assertEquals(setOf("Audio responsive"), audioQuery.officialTags)
         assertEquals(setOf("Relaxing", "Anime", "CGI", "Game"), audioQuery.excludedTags)
-        assertEquals(nowSeconds - 365 * 86_400L, audioQuery.createdAfterEpochSeconds)
+        assertNull(audioQuery.createdAfterEpochSeconds)
     }
 
     @Test
@@ -76,7 +77,9 @@ class DiscoverStaticRailParityTest {
         assertEquals(0f, specs.single { it.id == "static:trend-year-approved" }.priority)
         assertEquals(0f, specs.single { it.id == "static:audio-responsive" }.priority)
         assertTrue(specs.filter { it.category == DiscoverCategory.GENRE }.all { it.priority == 0f })
-        assertTrue(specs.filter { it.category == DiscoverCategory.COLLECTION }.all { it.priority == 0f && it.sticky })
+        // Seasonal collection rails carry the inferred head-block priority (observed official
+        // head order), not the neutral zero; they are always pinned sticky.
+        assertTrue(specs.filter { it.category == DiscoverCategory.COLLECTION }.all { it.sticky })
     }
 
     @Test

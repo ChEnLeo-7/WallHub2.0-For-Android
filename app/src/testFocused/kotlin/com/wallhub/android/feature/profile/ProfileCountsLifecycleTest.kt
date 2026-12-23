@@ -32,15 +32,18 @@ class ProfileCountsLifecycleTest {
             try {
                 val sessions = FakeProfileSessionRepository(signedIn("account-a"))
                 val account = CountingAccountWorkshopRepository()
-                val viewModel = ProfileViewModel(sessions, account, FakeSteamPlaytimeRepository())
-
-                viewModel.setVisible(true)
+                val playtime = FakeSteamPlaytimeRepository()
+                val viewModel = ProfileViewModel(sessions, account, playtime, SteamPlaytimeRuntimeCache())
+                // Re-entering the page no longer drives any fetch; only session emissions do.
+                // Simulate re-entries as repeated signed-in emissions of the same session identity.
                 advanceUntilIdle()
-                viewModel.setVisible(false)
-                viewModel.setVisible(true)
+                sessions.mutableSession.value = signedIn("account-a").copy(updatedAt = System.currentTimeMillis() + 1)
+                advanceUntilIdle()
+                sessions.mutableSession.value = signedIn("account-a").copy(updatedAt = System.currentTimeMillis() + 2)
                 advanceUntilIdle()
 
                 assertEquals(0, account.browseRequests)
+                assertEquals(1, playtime.requests)
             } finally {
                 Dispatchers.resetMain()
             }
@@ -53,7 +56,7 @@ class ProfileCountsLifecycleTest {
             try {
                 val sessions = FakeProfileSessionRepository(signedIn("account-a"))
                 val account = CountingAccountWorkshopRepository()
-                val viewModel = ProfileViewModel(sessions, account, FakeSteamPlaytimeRepository())
+                val viewModel = ProfileViewModel(sessions, account, FakeSteamPlaytimeRepository(), SteamPlaytimeRuntimeCache())
                 account.mutableCounts.value =
                     AccountWorkshopCounts(
                         accountName = "account-a",
@@ -94,12 +97,13 @@ class ProfileCountsLifecycleTest {
             }
         }
 
-    private fun signedIn(accountName: String) =
+    private fun signedIn(accountName: String, generation: Long = 1L) =
         SteamSessionState(
             phase = SteamSessionPhase.SIGNED_IN,
             accountName = accountName,
             hasStoredSession = true,
             isConnected = true,
+            authorizationGeneration = generation,
         )
 }
 
@@ -131,5 +135,9 @@ private class CountingAccountWorkshopRepository : AccountWorkshopRepository {
 }
 
 private class FakeSteamPlaytimeRepository : SteamPlaytimeRepository {
-    override suspend fun getAppPlaytime(appId: Int): SteamAppPlaytime? = null
+    var requests = 0
+    override suspend fun getAppPlaytime(appId: Int): SteamAppPlaytime? {
+        requests += 1
+        return null
+    }
 }
