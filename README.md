@@ -4,6 +4,8 @@
   <p><strong>在 Android 手机上探索、播放、下载和导入 Wallpaper Engine 创意工坊内容。</strong></p>
   <p>
     <a href="README_EN.md">English</a> ·
+    <a href="#-快速开始">快速开始</a> ·
+    <a href="#-基本使用">基本使用</a> ·
     <a href="https://github.com/ChEnLeo-7/WallHub2.0-For-Android/releases/latest">下载最新版</a> ·
     <a href="https://github.com/ChEnLeo-7/WallHub2.0-For-Android/issues">反馈问题</a>
   </p>
@@ -17,6 +19,9 @@
 WallHub for Android 是一款独立的原生 Android 客户端，帮助你直接在手机上浏览和管理 Wallpaper Engine 创意工坊内容。无需电脑或额外服务，即可在线播放视频壁纸、转换并导入兼容作品，并在国内直连网络环境下访问 Steam。
 
 **📱 原生 Android 应用** · **▶️ 视频免下载在线播放** · **📦 PKG 转 MPKG 导入** · **🌐 Steam 国内直连支持**
+
+> [!CAUTION]
+> **警告：本项目当前仅在 B站 与 GitHub 存在部分宣传。** 如果你在其他渠道看到本项目，**请确保下载源是 GitHub 或由 nxdyy 提供的 [镜像下载站](https://pan.nxdyy.cn/)**，否则第三方下载源（非我提供的下载源）**可能会有被二次篡改和盗号的风险！**
 
 > [!NOTE]
 > WallHub 是非官方客户端，与 Valve、Steam、Wallpaper Engine 团队及创意工坊作者没有官方隶属、授权或背书关系。
@@ -36,7 +41,7 @@ WallHub for Android 是一款独立的原生 Android 客户端，帮助你直接
 
 ### 📲 安装应用
 
-1. 前往 [GitHub Releases](https://github.com/ChEnLeo-7/WallHub2.0-For-Android/releases/latest) 下载最新的 `arm64-v8a` APK。
+1. 前往 [GitHub Releases](https://github.com/ChEnLeo-7/WallHub2.0-For-Android/releases/latest) 下载最新的 `arm64-v8a` APK。国内网络不便时，可从 nxdyy 的 [私有下载站](https://pan.nxdyy.cn/WallHub%20for%20Android) 获取同版本镜像。
 2. 在 Android 设备上安装 APK。若系统提示，允许本次安装来源安装应用。
 3. 打开 WallHub，开始浏览创意工坊。登录 Steam 后可使用个人订阅与收藏功能。
 
@@ -57,7 +62,9 @@ WallHub for Android 是一款独立的原生 Android 客户端，帮助你直接
 4. 登录 Steam 后，可在应用中查看订阅与收藏并管理作品。
 
 > [!IMPORTANT]
-> Steam 连接能力受网络环境影响。国内直连支持不代表所有网络、账户或创意工坊作品均保证可用。请遵守 Steam、Wallpaper Engine 和作品作者的使用条款。
+> 使用 WallHub for Android 能够正常下载壁纸需要满足以下条件：
+> 1. 登录了购买 Wallpaper Engine 的 Steam 账号
+> 2. 确保网络能够连接 Steam
 
 ## 🛠️ 从源码构建
 
@@ -118,6 +125,8 @@ Android 只允许使用相同签名证书的 APK 覆盖安装。若签名不一�
 | [kSteam](https://github.com/iTaysonLab/kSteam) | Kotlin Steam 客户端、认证流程与异步架构的参考。 |
 | [SteamHelper-rs](https://github.com/saskenuba/SteamHelper-rs) | Rust Steam 网络、协议类型与 API 封装的参考。 |
 | [material-3-skill](https://github.com/hamen/material-3-skill) | Material 3 与 Jetpack Compose 组件实现的设计参考。 |
+| [Steam-Content-SDK](https://github.com/ChEnLeo-7/Steam-Content-SDK) | 可嵌入的 Steam 内容 SDK（预览）：会话、创意工坊、Manifest/CDN 下载与 Range 流；Rust 核心 + C/C++/Kotlin/Node/.NET 绑定。WallHub 的底层内容网络层。 |
+| [WallpaperEnginePlus](https://github.com/nxdyy/WallpaperEnginePlus) | Wallpaper Engine Android 魔改版（Xposed/LSPosed 模块）：Web 壁纸支持、声音修复与增强。WallHub 与其联动，支持一键导入 HTML 壁纸。 |
 | [platform_uwu-sdk](https://github.com/uwuAOSP/platform_uwu-sdk) | WallHub 使用的 Android Compose UI 组件库。 |
 | [Material Design 3](https://m3.material.io/) | Google 官方 Material Design 3 设计规范与组件指南。 |
 

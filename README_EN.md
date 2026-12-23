@@ -4,6 +4,8 @@
   <p><strong>Explore, play, download, and import Wallpaper Engine Workshop content on Android.</strong></p>
   <p>
     <a href="README.md">简体中文</a> ·
+    <a href="#-quick-start">Quick start</a> ·
+    <a href="#-basic-usage">Basic usage</a> ·
     <a href="https://github.com/ChEnLeo-7/WallHub2.0-For-Android/releases/latest">Latest release</a> ·
     <a href="https://github.com/ChEnLeo-7/WallHub2.0-For-Android/issues">Report an issue</a>
   </p>
@@ -17,6 +19,9 @@
 WallHub for Android is an independent native Android client for browsing and managing Wallpaper Engine Workshop content on your phone. No PC or extra service is needed to stream video wallpapers, convert and import compatible items, or access Steam directly on supported mainland China networks.
 
 **📱 Native Android app** · **▶️ Stream video without downloading** · **📦 Convert PKG to MPKG** · **🌐 Direct Steam access in China**
+
+> [!CAUTION]
+> **Warning: This project is currently promoted only on Bilibili and GitHub.** If you find it through other channels, **make sure the download source is GitHub or the [mirror download site](https://pan.nxdyy.cn/) provided by nxdyy** — otherwise third-party sources (not provided by me) **may carry risks of tampered binaries and account theft!**
 
 > [!NOTE]
 > WallHub is unofficial and is not affiliated with, authorized by, or endorsed by Valve, Steam, the Wallpaper Engine team, or Workshop creators.
@@ -36,7 +41,7 @@ WallHub for Android is an independent native Android client for browsing and man
 
 ### 📲 Install the app
 
-1. Open [GitHub Releases](https://github.com/ChEnLeo-7/WallHub2.0-For-Android/releases/latest) and download the latest `arm64-v8a` APK.
+1. Open [GitHub Releases](https://github.com/ChEnLeo-7/WallHub2.0-For-Android/releases/latest) and download the latest `arm64-v8a` APK. If GitHub is hard to reach, the same release is mirrored on nxdyy's [private download site](https://pan.nxdyy.cn/WallHub%20for%20Android).
 2. Install the APK on your Android device. If prompted, allow this source to install apps for this installation.
 3. Open WallHub and browse the Workshop. Sign in to Steam to access your personal subscriptions and favorites.
 
@@ -57,7 +62,9 @@ Download and convert a compatible scene or video item in WallHub to create an MP
 4. Sign in to Steam to view subscriptions and favorites and manage items.
 
 > [!IMPORTANT]
-> Steam connectivity depends on the network environment. Direct-access support in China does not guarantee availability on every network, account, or Workshop item. Follow Steam, Wallpaper Engine, and creator terms.
+> To download wallpapers successfully with WallHub for Android, the following conditions must be met:
+> 1. You are signed in to a Steam account that owns Wallpaper Engine.
+> 2. Your network can reach Steam.
 
 ## 🛠️ Build from Source
 
@@ -118,6 +125,8 @@ We thank the following projects and their maintainers. They provide implementati
 | [kSteam](https://github.com/iTaysonLab/kSteam) | Reference for Kotlin Steam clients, authentication flows, and asynchronous architecture. |
 | [SteamHelper-rs](https://github.com/saskenuba/SteamHelper-rs) | Reference for Rust Steam networking, protocol types, and API wrappers. |
 | [material-3-skill](https://github.com/hamen/material-3-skill) | Design reference for Material 3 and Jetpack Compose implementations. |
+| [Steam-Content-SDK](https://github.com/ChEnLeo-7/Steam-Content-SDK) | Embeddable Steam content SDK (preview): sessions, Workshop, manifest/CDN downloads and Range streaming; a Rust core with C/C++/Kotlin/Node/.NET bindings. WallHub's underlying content network layer. |
+| [WallpaperEnginePlus](https://github.com/nxdyy/WallpaperEnginePlus) | Modded Wallpaper Engine for Android (Xposed/LSPosed module): web wallpaper support, sound fixes and enhancements. WallHub integrates with it for one-click HTML wallpaper import. |
 | [platform_uwu-sdk](https://github.com/uwuAOSP/platform_uwu-sdk) | Android Compose UI component library used by WallHub. |
 | [Material Design 3](https://m3.material.io/) | Google's official Material Design 3 specifications and component guidance. |
 
