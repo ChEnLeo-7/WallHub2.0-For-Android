@@ -46,9 +46,10 @@ signing.properties
 /*.png
 /*.mpkg
 
-# Optional local-only release helper
+# Optional local-only release helper and release runbook; the repo publishes source only.
 /scripts/push-build-install.sh
 /scripts/publish-github-release.sh
+/RELEASING.md
 
 # Debug evidence, tool screenshots and root scratch logs/UI dumps stay local
 /evidence/
