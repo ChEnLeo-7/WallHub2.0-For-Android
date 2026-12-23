@@ -10,8 +10,8 @@ local.properties
 hs_err_pid*.log
 replay_pid*.log
 
-# Locally staged SDK Maven artifacts are reproducible build outputs, not source
-/sc-sdk-maven/repository/
+# The locked SDK AAR/POM are committed under sc-sdk-maven/repository so the build is
+# self-contained without a sibling SDK checkout; see config/steam-content-sdk.commit.
 
 # Local archives, recordings and source snapshots
 /archive/
@@ -49,3 +49,16 @@ signing.properties
 # Optional local-only release helper
 /scripts/push-build-install.sh
 /scripts/publish-github-release.sh
+
+# Debug evidence, tool screenshots and root scratch logs/UI dumps stay local
+/evidence/
+/tools/
+/log*.txt
+/discover_*_logcat.txt
+/dump*.xml
+/ui_dump*.xml
+/evidence_*.txt
+/evidence_*.xml
+
+# Regenerable web-DOM preview snapshots and their node_modules; build from source when needed
+/preview/
